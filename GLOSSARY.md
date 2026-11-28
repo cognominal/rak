@@ -16,6 +16,7 @@ Raku must not.
 [dotty subscript](#dotty-subscript) ·
 [dwim](#dwim) ·
 [exit status](#exit-status) ·
+[expr line](#expr-line) ·
 [external command](#external-command) ·
 [filesize](#filesize) ·
 [format](#format) ·
@@ -26,6 +27,7 @@ Raku must not.
 [irak prompt](#irak-prompt) ·
 [irak submission](#irak-submission) ·
 [irak topic](#irak-topic) ·
+[irak transcript](#irak-transcript) ·
 [load](#load) ·
 [naked string](#naked-string) ·
 [new sigils](#new-sigils) ·
@@ -41,9 +43,12 @@ Raku must not.
 [redirection target](#redirection-target) ·
 [selector](#selector) ·
 [shell syntax](#shell-syntax) ·
+[stages line](#stages-line) ·
 [startup file](#startup-file) ·
+[status line](#status-line) ·
 [table](#table) ·
 [tag](#tag) ·
+[TEM](#tem) ·
 [text mode](#text-mode) ·
 [topic](#topic) ·
 [topic-keeping submission](#topic-keeping-submission) ·
@@ -132,6 +137,31 @@ the first is incomplete and irak asks for more with its continuation prompt. The
 in the prompt counts submissions.
 _Avoid_: line, statement, command, cell.
 
+<a id="irak-transcript"></a>**irak transcript**:
+The ordered record of an irak prompt's submissions, each with its prompt, its outcome
+(succeeded or failed) and its output. irak keeps it from the first submission, whether
+TEM is on or not. TEM draws it; a later notebook would show the same record.
+_Avoid_: cooked buffer, scrollback, session log.
+
+<a id="tem"></a>**TEM**:
+Terminal editor mode: the irak prompt drawing its irak transcript full screen, so a past
+submission's prompt and output can still change after they were shown. Without TEM,
+irak writes to the terminal and what it wrote stays as it is.
+_Avoid_: full-screen mode, TUI mode.
+
+<a id="stages-line"></a>**stages line**:
+In TEM, the line under the submission being edited that shows, under each pipeline stage,
+what the stage reads and outputs, colored by the stage's syntax.
+
+<a id="expr-line"></a>**expr line**:
+In TEM, the line under the stages line that tells what the token under the cursor is and
+what it resolves to: a naked string, a routine, an external command, an alias, ….
+_Avoid_: token line.
+
+<a id="status-line"></a>**status line**:
+In TEM, the bottom line of the screen, which shows the irak session's state, never
+anything about the submission being edited.
+
 <a id="irak-topic"></a>**irak topic**:
 At the start of an irak submission, `$_` holds the value of the previous submission, so a
 leading dotty subscript reaches into it. When the submission's output comes from
@@ -163,7 +193,9 @@ _Avoid_: forced submission, override.
 irak showing an irak submission's output in a pager when it is longer than 5 lines or the
 terminal, whichever is shorter. When the pager quits, a two-line summary stays at the
 prompt: the output's format and size, then the start of its first line. Errors and the
-output of external commands are never paged.
+output of external commands are never paged. In TEM, a long output is folded in the
+irak transcript instead: its summary shows, and it expands in place or opens in the pager
+on demand.
 _Avoid_: scrolling, more.
 
 <a id="naked-string"></a>**naked string**:

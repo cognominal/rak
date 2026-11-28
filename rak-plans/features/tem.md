@@ -1,0 +1,120 @@
+# TEM
+
+Status: TBD, NEEDSPEC.
+
+In [TEM](../../GLOSSARY.md#tem) (terminal editor mode), the irak prompt draws its
+[irak transcript](../../GLOSSARY.md#irak-transcript) full screen. A past submission can
+then still change after it was shown: its prompt turns red when it failed, and a
+[folded](paging.md) output expands in place when clicked. TEM is also what makes
+[dynamic feedback](irak-feedback.md) on the submission being typed possible.
+
+## Decisions
+
+- **Alternate screen.** TEM takes the alternate screen and redraws it from the
+  transcript, so any past submission can change however far back it is. Redrawing only
+  the visible rows of the normal screen would freeze whatever has scrolled off. TEM
+  provides its own scrolling and search, since the terminal's scrollback no longer sees
+  the session.
+- **irak keeps the transcript itself.** From the first submission, in every mode, irak
+  records each submission's prompt, outcome and output as it writes them. When TEM
+  starts, mid-session or not, it draws everything before it from that record.
+- **Why not read the screen back.** The kernel never stores output: the pty passes it
+  to the terminal emulator and keeps nothing. Only the emulator holds it, and no
+  standard escape sequence lets a program read it back. xterm's is usually disabled for
+  security, kitty and wezterm offer it only through their own remote control, and tuios
+  can read a pane. A transcript irak owns works on every terminal. It also knows where
+  each submission starts and ends and whether it failed, which the screen's text does
+  not.
+- **Leaving TEM.** Leaving the alternate screen brings back the terminal's scrollback
+  untouched. TEM then prints a plain copy of the transcript there, so the session stays
+  in the scrollback.
+- **Typed-ahead input survives the switch.** When irak turns `ICANON` off, Linux makes
+  the pending, already-edited characters readable in raw mode
+  (`n_tty_set_termios` in `drivers/tty/n_tty.c`). Characters erased before the
+  switch are gone. Terminal::LineEditor enters raw mode with `DRAIN`, which keeps
+  unread input (`TCSAFLUSH` would discard it). TEM's first read starts its edit buffer
+  with those bytes.
+- **The transcript is a model, not a screen.** The transcript is its own module, apart
+  from TEM: it holds the submissions and their outputs, sends events (submission
+  started, output chunk, finished with its outcome) and serialises to JSON. TEM is one
+  renderer of it; a notebook (a Svelte app, possibly in Tauri) is meant to be another.
+  No wire protocol yet: it waits for that second front end.
+- **Values stay values.** An output that is a rak value (a table, a hash) is kept as the
+  value and rendered when drawn, so a table lays itself out again when the terminal is
+  resized. External commands' output is kept as styled text.
+- **External commands run on a pty.** irak gives each external command a pty of its own,
+  so it still sees a terminal (colors, column layout), and turns what it writes into
+  styled lines with Terminal::ANSIParser. Full-screen programs (`vi`, `less`, `ssh`,
+  `top`, or any that switches to the alternate screen) are handed the terminal instead:
+  TEM leaves its screen, restores cooked mode, and on return the transcript notes only
+  that the program ran and its exit status. irak does not become a terminal emulator.
+- **Live output.** A running command's output streams into its submission, following
+  the tail; when it ends, the output folds if it is long ([paging](paging.md)). While it
+  runs, `^C` goes to the command, and a new submission waits for it to end.
+- **Size.** Each output keeps its first and last 2000 lines and marks the gap. Past an
+  overall budget, the oldest outputs are dropped first, never their submissions.
+- **A failed prompt.** A failed submission's own prompt turns red. The next prompt stays
+  normal: outside TEM it turns red only because the failed one can no longer change.
+- **Folding replaces the pager.** A long output shows folded, as its summary, and a key
+  or a click expands it in place. Another key opens it in `RAK_PAGER`.
+- **Only the input is editable.** The transcript can be navigated and acted on (expand,
+  copy, pull a past submission into the input), but only the current input is edited.
+  Editing past submissions in place would break what `$_` and history mean.
+- **irak's own input editor.** TEM draws the input itself, with irak's own multi-line
+  editor: it keeps irak's keymap, history, atuin and completion, and a multi-line
+  submission is edited as such rather than through continuation prompts. fzf and atuin
+  run through the same hand-over as full-screen programs.
+- **Mouse.** Keys move between submissions and fold or expand them. The mouse is on by
+  default (SGR reporting, `?1006`) and a key toggles it. Since mouse reporting takes the
+  terminal's own selection, irak copies through OSC 52.
+- **Opt-in first.** Terminal::LineEditor stays as the line editor outside TEM, and as the
+  fallback where TEM can't run (a dumb terminal). TEM starts opt-in and becomes the
+  default once it is stable.
+- **Session only.** The transcript lasts for the session. Saving and reopening
+  transcripts belongs to the notebook.
+
+- **Turning it on.** `IRAK_TEM=1`, which the startup file can also set, starts irak in
+  TEM. The `tem` builtin turns TEM on or off mid-session; the transcript, recorded from
+  the first submission, gives TEM everything before it.
+
+## Keys
+
+From the input, Alt keys act on the transcript; once the focus has left the input, bare
+vi-style keys work too.
+
+| Key | Vi | Action |
+|---|---|---|
+| `Alt-↑` `Alt-↓` | `k` `j` | select sub. |
+| `Tab` `Enter` | `o` | fold/expand |
+| `Alt-p` | `p` | pager |
+| `Alt-y` | `y` | copy |
+| `Alt-Enter` | `i` | to input |
+| `PgUp` `PgDn` | `^b` `^f` | page |
+| | `^u` `^d` | half page |
+| `Alt-f` | | feedback |
+| `Alt-m` | | mouse |
+| `Esc` | `Esc` | back |
+
+- `Alt-↑` and `Alt-↓` select the previous or next submission, which moves the focus to the
+  transcript.
+- On a selected folded output, `Tab` or `Enter` expands or folds it. In the input, `Tab`
+  stays completion.
+- `Alt-p` opens the selected output in the pager; `Alt-y` copies it through OSC 52.
+- `Alt-Enter` pulls the selected submission into the input.
+- `PgUp` and `PgDn` scroll the transcript; laptops give them as `Fn-↑` and `Fn-↓`.
+- `Alt-f` hides or shows the [feedback lines](irak-feedback.md); `Alt-m` toggles the mouse.
+- `Esc` gives the focus back to the input.
+
+## Plan
+
+On the `irak-tem` branch, in steps that can each be merged:
+
+1. The transcript module records submissions in today's irak, with no visible change.
+2. The TEM renderer and input editor, the red own prompt, and folding.
+3. pty capture, and the hand-over to full-screen programs.
+4. Mouse and OSC 52.
+5. The stages line and the expr line ([irak feedback](irak-feedback.md)).
+
+Tests draw TEM on an in-memory screen, send it keys and compare the screen as text;
+tuios smoke tests drive a real pane on top. Escape output is never snapshotted: it
+changes with every harmless change to how the screen is redrawn.

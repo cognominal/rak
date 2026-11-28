@@ -27,6 +27,7 @@ and its status line says which.
 | [The formatter](formatter.md) | A lone `.` shows its input as JSON. | WIP, NEEDSPEC |
 | [Highlighting](../highlight.md) | Coloring rak code by what each word denotes, in irak and the terminal cheat sheet. | WIP, NEEDSPEC |
 | [Indentation](indentation.md) | Indentation in place of braces. | PLANNED 0.4, NEEDSPEC |
+| [irak feedback](irak-feedback.md) | In TEM, the stages and expr lines under the submission being typed. | TBD, NEEDSPEC |
 | [irak history](irak-history.md) | `!n` and `!!n` re-run a submission and recall its value. | WIP |
 | [irak](irak.md) | The interactive session and its topic `$_`. | WIP, NEEDSPEC |
 | [myaml](myaml.md) | YAML literals and pattern matching on data structures. | PLANNED 0.3, NEEDSPEC |
@@ -36,6 +37,7 @@ and its status line says which.
 | [Redirection](redirection.md) | Operators, targets, values and stacking. | WIP, NEEDSPEC |
 | [The new sigils](sigils.md) | `~` and `#`: native `str` and `int`, no boxing. | WIP, NEEDSPEC |
 | [Spacing](spacing.md) | Spacing tells operators from redirections. | WIP |
+| [TEM](tem.md) | irak draws its transcript full screen, so past submissions can change. | TBD, NEEDSPEC |
 | [The startup file](startup-file.md) | `init.rak`, and rak's XDG config and state folders. | WIP |
 | [Syntaxes](syntaxes.md) | Plain and shell syntax, and how a statement is read. | WIP, NEEDSPEC |
 | [YAML](yaml.md) | YAML loads and targets, with nushell's tags for typed values. | WIP |
