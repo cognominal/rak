@@ -410,6 +410,7 @@ do {
     # load, a slow computation) is still paged when its output is long. It keeps a copy of everything for `!p`.
     my class IrakPage is IO::Handle {
         has $.out;                       # the terminal
+        has $.transcript;                # records every byte written
         has $!lock;
         has $!held;                      # bytes not shown yet
         has $!all;                       # every byte written
@@ -429,8 +430,8 @@ do {
         }
 
         # A page for this submission, or Nil when irak does not page.
-        method for(\out) {
-            out.t && self.command ?? self.new(:out(out)) !! Nil
+        method for(\out, $transcript?) {
+            out.t && self.command ?? self.new(:out(out), :$transcript) !! Nil
         }
 
         # The pager: RAK_PAGER, else PAGER, else less -R; '' when off.
@@ -448,6 +449,7 @@ do {
                   unless $!wrote;
                 $!wrote = True;
                 $!all.append: $buf;
+                .output($buf) with $!transcript;
                 $!released ?? $!out.write($buf) !! $!held.append($buf);
             }
         }
@@ -610,6 +612,10 @@ do {
         # irak: the last submission failed, so the next prompt is red.
         has Bool $!irak-failed = False;
         my constant IRAK-KEEP = 1000;
+        # irak: every submission of the session, as irak showed it
+        # (rak-plans/features/tem.md). What irak prints goes into it through
+        # a REPL::Transcript::Tee on $*OUT.
+        has $.transcript = REPL::Transcript.new;
         # irak: rak's config and state folders were looked at this session.
         has Bool $!irak-dirs-made;
 
@@ -647,8 +653,9 @@ do {
             }
         }
 
-        # Close the submission with D and its status.
+        # Close the submission with D and its status, in the transcript too.
         method !osc133-done(Int:D $status --> Nil) {
+            $!transcript.finish($status);
             if $!osc133 {
                 self!osc133-output;
                 $!osc133-out.print: osc133("D;$status");
@@ -1484,6 +1491,11 @@ do {
         }
 
         method repl-loop(:$no-exit, *%adverbs) {
+            # irak points this at a REPL::Transcript::Tee below. It is
+            # declared here, before any use of $*OUT in this method: declared
+            # later, in a block around the loop, it made the CORE build run
+            # out of memory. At top level $*OUT is only in PROCESS.
+            my $*OUT = CALLERS::<$*OUT> // PROCESS::<$OUT>;
             my int $stopped;     # did we press CTRL-c just now?
             my $previous-evals := IterationBuffer.new;  # previous values
             signal(SIGINT).tap: {
@@ -1537,15 +1549,20 @@ do {
               && !%*ENV<RAKUDO_DISABLE_OSC133>
               && so(self.?osc133-capable)
               && $*IN.t && $*OUT.t;
-            $!osc133-out := $*OUT;
+            $!osc133-out := $*OUT<>;    # the handle, not the container
             $!osc133-output = False;
+            # irak: $*OUT also writes into the transcript; $!osc133-out
+            # stays the terminal.
+            $*OUT = irak()
+              ?? REPL::Transcript::Tee.new(:out($!osc133-out), :$!transcript)
+              !! $!osc133-out;
 
             REPL: loop {
                 # Why doesn't the catch-default in repl-eval catch all?
                 CATCH {
                     default {
                         self!osc133-output;
-                        say self.irak-error-text(.gist);
+                        self!irak-say-error(self.irak-error-text(.gist));
                         self!osc133-done(1);
                         $!irak-failed = True;
                         reset
@@ -1553,8 +1570,12 @@ do {
                 }
                 $!irak-before = $code;
                 $!osc133-fresh = $code !~~ /\S/;
-                $newcode = self.repl-read(
-                  $!osc133-fresh ?? self.irak-prompt(~$prompt) !! ~$prompt);
+                $newcode = do {
+                    # the line editor draws on the terminal, unrecorded
+                    my $*OUT = $!osc133-out;
+                    self.repl-read(
+                      $!osc133-fresh ?? self.irak-prompt(~$prompt) !! ~$prompt)
+                };
                 last if $no-exit and $newcode and $newcode eq 'exit';
 
                 $stopped = 0;
@@ -1566,6 +1587,15 @@ do {
                 # An undef $newcode implies ^D or similar
                 if !$newcode.defined {
                     last;
+                }
+
+                # irak: a fresh line that is not blank starts a submission
+                # in the transcript; a continuation line adds to it.
+                if irak() {
+                    $!osc133-fresh
+                      ?? ($!transcript.start(:prompt(~$prompt), :source($newcode))
+                            if $newcode ~~ /\S/)
+                      !! $!transcript.continue($newcode);
                 }
 
                 # irak: a lone `-` on the line of a fresh submission is not
@@ -1658,7 +1688,7 @@ do {
 
                 # irak holds what the submission prints, to page it.
                 my $tty  := $*OUT;
-                my $page := irak() ?? IrakPage.for($tty) !! Nil;
+                my $page := irak() ?? IrakPage.for($!osc133-out, $!transcript) !! Nil;
                 my $exception;
                 # atuin's duration is the run time of the submission's code:
                 # the last evaluation of a multi-line submission runs it.
@@ -1693,7 +1723,7 @@ do {
 
                 if self.input-toplevel-control($output) {
                     .end with $page;
-                    say "Control flow commands not allowed in toplevel";
+                    self!irak-say-error("Control flow commands not allowed in toplevel");
                     self!osc133-done(1);
                     $!irak-failed = True;
                     self!atuin-record($topic-prefix ~ $code.chomp, 1, $eval-ns);
@@ -1746,7 +1776,8 @@ do {
                   && Rakudo::Internals::RakTable.is-table($output<>) {
                     # a table shows as a grid (rak-plans/features/tables.md)
                     $format = 'table';
-                    {
+                    $!transcript.value($output<>, :$format);
+                    $!transcript.quiet: {
                         my $color = ?(try $tty.t);
                         my $*OUT = $page // $tty;
                         print Rakudo::Internals::RakTable.render($output<>,
@@ -1759,7 +1790,8 @@ do {
                   && !($page && $page.wrote)
                   && (my $value-text := Rakudo::Internals::RakTable.value-text($output<>)).defined {
                     # durations and dates as nushell shows them
-                    {
+                    $!transcript.value($output<>);
+                    $!transcript.quiet: {
                         my $*OUT = $page // $tty;
                         say $value-text;
                     }
@@ -1772,7 +1804,8 @@ do {
                   && nqp::eqaddr($output<>, RAK-LOADED()) {
                     # a load of JSON shows it as the formatter does
                     $format = 'JSON';
-                    {
+                    $!transcript.value($output<>, :$format);
+                    $!transcript.quiet: {
                         my $*OUT = $page // $tty;
                         print Rakudo::Internals::RakFormat.format(
                           $output<>, :color(?(try $*OUT.t))) ~ "\n";
@@ -1788,7 +1821,8 @@ do {
                 elsif $initial_out_position + $!osc133-bytes == $*OUT.tell
                     && !($page && $page.wrote) {
                     $format = $output.^name;
-                    {
+                    $!transcript.value($output<>, :$format) if irak();
+                    $!transcript.quiet: {
                         my $*OUT = $page // $tty;
                         self.repl-print($output);
                     }
@@ -1812,9 +1846,10 @@ do {
                       && nqp::not_i(nqp::eqaddr($status, $status-before))
                       && $status.exitcode {
                         $command-exit = $status.exitcode;
-                        say $*OUT.t
+                        # the transcript has the status
+                        $!transcript.quiet: -> { say $*OUT.t
                           ?? "\e[2mexit $command-exit\e[0m"
-                          !! "exit $command-exit";
+                          !! "exit $command-exit" };
                     }
                 }
 
@@ -1828,6 +1863,10 @@ do {
                 reset;
             }
 
+            # A test and debugging hook: the transcript as JSON.
+            if irak() && %*ENV<RAKUDO_IRAK_TRANSCRIPT> -> $file {
+                try $file.IO.spurt: $!transcript.to-json;
+            }
             self!atuin-finish;
             self.teardown;
         }
@@ -1892,7 +1931,14 @@ do {
             }
             my $method := %*ENV<RAKU_REPL_OUTPUT_METHOD> // "gist";
             my $text = (try $value."$method"()) // (try $value.exception.gist) // '';
-            say self.irak-error-text(~$text);
+            self!irak-say-error(self.irak-error-text(~$text));
+        }
+
+        # Say an error; the transcript keeps it as the submission's error,
+        # not as its output.
+        method !irak-say-error(Str() $text --> Nil) {
+            $!transcript.error($text);
+            $!transcript.quiet: { say $text };
         }
 
         # The prompt to read: red after a failed submission, in irak on a

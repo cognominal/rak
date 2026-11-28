@@ -114,6 +114,8 @@ nqp#882 and MoarVM#2087).
 - **`src/core.c/REPL-COMPLETIONS.rakumod`** is a TAB completer that knows what the
   cursor is on: an identifier, a sigiled variable, a dotty subscript or a method.
 - **`src/core.c/REPL-INSPECTOR.rakumod`** previews data structures as YAML.
+- **`src/core.c/REPL-TRANSCRIPT.rakumod`** holds the
+  [irak transcript](../GLOSSARY.md#irak-transcript) ([TEM](features/tem.md)).
 
 ### Tools, docs and packaging
 

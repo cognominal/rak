@@ -110,6 +110,12 @@ vi-style keys work too.
 On the `irak-tem` branch, in steps that can each be merged:
 
 1. The transcript module records submissions in today's irak, with no visible change.
+   Done: `REPL::Transcript` in `src/core.c/REPL-TRANSCRIPT.rakumod`. irak's `$*OUT`
+   writes into it through a tee, and the pager's hold through its own copy. A value
+   irak shows and an error are kept as such, not as output; the dimmed `exit n` is
+   kept as the status. `RAKUDO_IRAK_TRANSCRIPT=<file>` writes it as JSON when the
+   session ends, for tests and debugging. External commands still write to the
+   terminal directly, so their output reaches the transcript only with step 3.
 2. The TEM renderer and input editor, the red own prompt, and folding.
 3. pty capture, and the hand-over to full-screen programs.
 4. Mouse and OSC 52.
