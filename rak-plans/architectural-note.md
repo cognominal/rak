@@ -116,6 +116,9 @@ nqp#882 and MoarVM#2087).
 - **`src/core.c/REPL-INSPECTOR.rakumod`** previews data structures as YAML.
 - **`src/core.c/REPL-TRANSCRIPT.rakumod`** holds the
   [irak transcript](../GLOSSARY.md#irak-transcript) ([TEM](features/tem.md)).
+- **`src/core.c/REPL-TEM.rakumod`** is [TEM](../GLOSSARY.md#tem)'s model: it lays
+  out the transcript and the input as screen rows and edits the input. REPL.rakumod
+  gives it the terminal.
 
 ### Tools, docs and packaging
 

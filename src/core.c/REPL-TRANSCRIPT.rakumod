@@ -110,6 +110,17 @@ class REPL::Transcript {
         self!emit: :event<source>, :index($entry.index), :source($entry.source);
     }
 
+    # The open submission's whole source, edited again: TEM gives the
+    # whole input each time, not the line it adds.
+    method revise(Str() $source --> Nil) {
+        my $entry = $!open // return;
+        $entry.source = $source;
+        self!emit: :event<source>, :index($entry.index), :source($entry.source);
+    }
+
+    # Run &code while no output is added: a renderer reads the entries.
+    method protect(&code) { $!lock.protect: &code }
+
     # What the open submission printed, as bytes or text.
     method output($chunk --> Nil) {
         return if $!quiet;
@@ -208,22 +219,26 @@ class REPL::Transcript {
 }
 
 # What irak prints goes to the terminal and into the transcript.
+# With no terminal (TEM draws the transcript itself), it writes only into
+# the transcript, and says it is a terminal, so colors stay.
 class REPL::Transcript::Tee is IO::Handle {
-    has $.out;                   # the terminal
+    has $.out is rw;             # the terminal, or Nil
     has $.transcript;
+    has Int $!told = 0;          # bytes written, for tell with no terminal
 
     submethod TWEAK() { self.encoding: 'utf8' }
 
     method WRITE(Blob:D $buf --> True) {
-        $!out.write($buf);
+        .write($buf) with $!out;
+        $!told += $buf.bytes;
         $!transcript.output($buf);
     }
-    method flush(--> True) { $!out.flush }
-    method t()       { $!out.t }
+    method flush(--> True) { .flush with $!out }
+    method t()       { $!out.defined ?? $!out.t !! True }
     method opened()  { True }
     method close()   { True }
-    method tell()    { $!out.tell }
-    method native-descriptor() { $!out.native-descriptor }
+    method tell()    { $!out.defined ?? $!out.tell !! $!told }
+    method native-descriptor() { $!out.defined ?? $!out.native-descriptor !! -1 }
 }
 
 # vim: expandtab shiftwidth=4

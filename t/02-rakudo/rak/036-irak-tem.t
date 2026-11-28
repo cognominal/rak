@@ -1,0 +1,148 @@
+use Test;
+
+# TEM (rak-plans/features/tem.md): REPL::TEM draws the transcript and the
+# input on a screen of rows, which these tests compare as text, and a real
+# session in TEM leaves its plain copy in the scrollback.
+
+plan 7;
+
+sub transcript() {
+    my $t = REPL::Transcript.new;
+    $t.start(:prompt('[0] > '), :source('say "hi"')); $t.output("hi\n"); $t.finish(0);
+    $t.start(:prompt('[0] > '), :source('die')); $t.error('Died'); $t.finish(1);
+    $t.start(:prompt('[0] > '), :source('lines'));
+    $t.output((1..30).map({ "line $_\n" }).join);
+    $t.finish(0);
+    $t
+}
+
+sub keys($tem, *@k) { $tem.key($_) for @k }
+
+subtest 'the input below the transcript' => {
+    my $tem = REPL::TEM.new(:transcript(transcript), :rows(20), :cols(30));
+    $tem.begin(:prompt('[1] > '));
+    keys $tem, 'a', 'b', 'c', 'CursorLeft', 'X';
+    is $tem.text, q:to/END/.chomp, 'drawn';
+        [0] > say "hi"
+        hi
+        [0] > die
+        Died
+        [0] > lines
+        line 1
+        line 2
+        line 3
+        line 4
+        line 5
+        … 25 more lines
+        [1] > abXc
+        END
+    is-deeply $tem.frame<cursor>, (11, 9), 'the cursor';
+    is $tem.key('Ctrl-M'), 'abXc', 'Enter submits';
+}
+
+subtest 'a failed submission has a red prompt' => {
+    my $tem = REPL::TEM.new(:transcript(transcript), :rows(20), :cols(30));
+    $tem.begin(:prompt('[1] > '));
+    my @rows = $tem.frame<rows>;
+    ok @rows[2].starts-with("\e[31m[0] >"), 'the failed one';
+    nok @rows[0].contains("\e[31m"), 'not the others';
+    nok @rows[11].contains("\e[31m"), 'nor the next prompt';
+}
+
+subtest 'folding' => {
+    my $tem = REPL::TEM.new(:transcript(transcript), :rows(40), :cols(30));
+    $tem.begin(:prompt('[1] > '));
+    keys $tem, 'Alt-CursorUp';
+    is $tem.focus, 'transcript', 'Alt-↑ selects';
+    is $tem.selected, 2, 'the last submission';
+    keys $tem, 'Ctrl-I';
+    like $tem.text, / 'line 30' \n '[1] >' /, 'Tab expands';
+    keys $tem, 'o';
+    like $tem.text, / '25 more lines' /, 'o folds';
+    keys $tem, 'k', 'k', 'Ctrl-I';
+    is $tem.selected, 0, 'k goes up';
+    like $tem.text, / '25 more lines' /, 'a short output does not fold';
+    keys $tem, 'Ctrl-[';
+    is $tem.focus, 'input', 'Esc goes back';
+    nok $tem.selected.defined, 'with no selection';
+}
+
+subtest 'scrolling' => {
+    my $tem = REPL::TEM.new(:transcript(transcript), :rows(5), :cols(30));
+    $tem.begin(:prompt('[1] > '));
+    is $tem.text.lines.tail, '[1] >', 'the input is at the bottom';
+    keys $tem, 'PageUp';
+    is $tem.text.lines.tail, 'line 3', 'PageUp';
+    keys $tem, 'PageDown';
+    is $tem.text.lines.tail, '[1] >', 'PageDown';
+    keys $tem, 'Alt-CursorUp', 'k', 'k';
+    is $tem.text.lines.head, '[0] > say "hi"', 'the selection comes into view';
+}
+
+subtest 'editing' => {
+    my @history = 'old one', 'old two';
+    my $tem = REPL::TEM.new(:transcript(REPL::Transcript.new), :@history,
+      :complete(-> $line, $pos { ("{$line}ay", "{$line}ort") }));
+    $tem.begin(:prompt('> '));
+    keys $tem, 'f', 'o', 'o', "Alt-\r", 'b', 'a', 'r';
+    is $tem.buffer, "foo\nbar", 'Alt-Enter adds a line';
+    is $tem.text, "> foo\n  bar", 'drawn under the first';
+    keys $tem, 'CursorUp', 'Ctrl-E', 'Backspace';
+    is $tem.buffer, "fo\nbar", 'Up moves in the input';
+    keys $tem, 'CursorUp';
+    is $tem.buffer, 'old two', 'Up on the first line: history';
+    keys $tem, 'CursorDown';
+    is $tem.buffer, "fo\nbar", 'Down brings the input back';
+    keys $tem, 'Ctrl-U', 's', 'Ctrl-I';
+    is $tem.buffer, "fo\nsay", 'Tab completes';
+    keys $tem, 'Ctrl-I';
+    is $tem.buffer, "fo\nsort", 'Tab again: the next completion';
+    keys $tem, 'Ctrl-W';
+    is $tem.buffer, "fo\n", 'Ctrl-W';
+    keys $tem, 'Ctrl-C';
+    is $tem.buffer, '', 'Ctrl-C clears';
+    is $tem.key('Ctrl-D'), False, 'Ctrl-D on an empty input ends it';
+}
+
+subtest 'continuing an incomplete submission' => {
+    my $t = REPL::Transcript.new;
+    $t.start(:prompt('[0] > '), :source('for 1..2 {'));
+    my $tem = REPL::TEM.new(:transcript($t));
+    $tem.begin(:prompt('[0] > '), :pending("for 1..2 \{\n"));
+    keys $tem, |'say $_ }'.comb;
+    is $tem.text, "[0] > for 1..2 \{\n      say \$_ }", 'in the input, not the transcript';
+    is $tem.key('Ctrl-M'), "for 1..2 \{\nsay \$_ }", 'the whole input';
+    $tem.begin(:prompt('[0] > '), :pending("for 1..2 \{\n"));
+    is $tem.key('Ctrl-C'), '', 'Ctrl-C drops it';
+    ok $tem.take-cancelled, 'and says so';
+}
+
+subtest 'a session in TEM' => {
+    my $rak = $*PROGRAM.absolute.IO.parent(4).add('rak');
+    my $json = $*TMPDIR.add("irak-tem-{$*PID}.json");
+    LEAVE try $json.unlink;
+    my $keys = 'sleep 4; printf \'say "hi"\r\'; sleep 1; printf \'1 + 2\r\'; sleep 1; '
+      ~ 'printf \'for 1..2 {\r\'; sleep 1; printf \'say $_ }\r\'; sleep 1.5; '
+      ~ 'printf \'\004\'; sleep 1';
+    my $p = run 'sh', '-c', "($keys) | script -qec '$rak' /dev/null", :out, :err,
+      :env(%*ENV, IRAK_TEM => 1, RAK_PAGER => '',
+                  RAKUDO_IRAK_TRANSCRIPT => ~$json);
+    my $screen = $p.out.slurp(:close);
+    $p.err.slurp(:close);
+    ok $screen.contains("\e[?1049h"), 'TEM takes the alternate screen';
+    my $copy = $screen.split("\e[?1049l").tail
+      .subst(/ \e '[' <[0..9;?]>* <[a..zA..Z]> /, '', :g).subst("\r", '', :g);
+    is $copy, q:to/END/, 'and leaves its copy in the scrollback';
+        [0] > say "hi"
+        hi
+        [0] > 1 + 2
+        3
+        [1] > for 1..2 {
+              say $_ }
+        1
+        2
+        END
+    my @entries = Rakudo::Internals::JSON.from-json($json.slurp);
+    is @entries.elems, 3, 'three submissions';
+    is @entries[2]<source>, "for 1..2 \{\nsay \$_ }", 'the continued one whole';
+}

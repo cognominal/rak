@@ -246,6 +246,7 @@ src/core.c/Slang.rakumod
 src/core.c/REPL-COMPLETIONS.rakumod
 src/core.c/REPL-INSPECTOR.rakumod
 src/core.c/REPL-TRANSCRIPT.rakumod
+src/core.c/REPL-TEM.rakumod
 src/core.c/REPL.rakumod
 src/core.c/Rakudo/Metaops.rakumod
 src/core.c/Rakudo/Internals/PostcircumfixAdverbs.rakumod

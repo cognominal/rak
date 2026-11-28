@@ -117,6 +117,23 @@ On the `irak-tem` branch, in steps that can each be merged:
    session ends, for tests and debugging. External commands still write to the
    terminal directly, so their output reaches the transcript only with step 3.
 2. The TEM renderer and input editor, the red own prompt, and folding.
+   Done, opt-in with `IRAK_TEM=1`: `REPL::TEM` in `src/core.c/REPL-TEM.rakumod`
+   is the model. It lays out the transcript and the input as screen rows, and edits
+   the input and moves through the transcript, one key name at a time. REPL.rakumod
+   gives it the alternate screen, raw keys from Terminal::LineEditor, and whole
+   frames drawn with synchronized output. While a submission runs, `$*OUT` and
+   `$*ERR` go only into the transcript, which redraws at most every 30 ms. The keys
+   of the table above work except `Alt-y`, `Alt-f` and `Alt-m`, which are steps 4
+   and 5. An incomplete submission stays in the input as one multi-line edit. Enter
+   submits it; Alt-Enter adds a line. Leaving TEM prints a plain copy of the
+   transcript. Not done yet:
+   - the `tem` builtin;
+   - Ctrl-R and the atuin and fzf hand-over;
+   - a scroll indicator;
+   - typed-ahead keys are echoed onto the screen while a submission runs, until
+     the next redraw;
+   - external commands still draw over TEM's screen (step 3);
+   - widths count characters, so a wide character is one column too narrow.
 3. pty capture, and the hand-over to full-screen programs.
 4. Mouse and OSC 52.
 5. The stages line and the expr line ([irak feedback](irak-feedback.md)).

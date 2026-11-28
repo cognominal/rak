@@ -1,0 +1,499 @@
+# REPL-TEM.rakumod — irak's terminal editor mode (rak-plans/features/tem.md)
+#
+# TEM draws the irak transcript and the input below it as a full screen.
+# This class is the model: it lays the transcript out as screen rows, edits
+# the input and moves through the transcript, one key at a time. It never
+# touches the terminal: REPL.rakumod reads the keys, gives them to it by
+# name and draws its frames, and tests do the same on no terminal at all.
+#
+# Keys come as Terminal::LineEditor names them: a printable character as
+# itself, else `Ctrl-M`, `Backspace`, `CursorUp`, `Alt-CursorUp`, `Alt-\r`
+# (Alt-Enter), `PageUp`, …
+#
+# Widths count characters, as RakTable does: a wide character is drawn as
+# one column too narrow.
+
+class REPL::TEM {
+    has $.transcript is required;
+    # The text of a value, laid out for a width: value, format, width.
+    has &.value-text = -> Mu $value, $format, $width { $value.gist };
+    # Whole-line completions of a line: line, cursor.
+    has &.complete;
+    # Past submissions, oldest first; the REPL adds to it.
+    has $.history = [];
+    has Int $.rows is rw = 24;
+    has Int $.cols is rw = 80;
+    # An output of more than $.fold lines folds, showing its first
+    # $.fold-show lines.
+    has Int $.fold      = 12;
+    has Int $.fold-show = 5;
+
+    # the input
+    has Str  $!prompt  = '';
+    has Bool $.editing = False;  # an input is being edited
+    has Bool $!pending = False;  # it continues an incomplete submission
+    has      @!buf     = '';     # its lines
+    has Int  $!row     = 0;      # the cursor, in @!buf
+    has Int  $!col     = 0;
+    has Int  $!hist;             # where Up and Down are in the history
+    has Str  $!draft;            # the input before browsing the history
+    has      @!cands;            # the completions Tab cycles through
+    has Int  $!cand;
+    has Bool $!cancelled = False;
+    has Str  $!page;             # an output to show in the pager
+
+    # the transcript
+    has      $.selected;         # the selected submission's index, or Nil
+    has Str  $.focus = 'input';  # input or transcript
+    has Int  $!scroll = 0;       # rows scrolled up from the bottom
+    has Bool $!reveal = False;   # bring the selection into view
+    has      %!expanded;         # folding outputs that were expanded
+    has      %!value-cache;      # value texts, by index and width
+
+    # A new input at $prompt. $pending is the incomplete submission it
+    # continues, which the input starts with.
+    method begin(Str() :$prompt = '', Str :$pending --> Nil) {
+        $!prompt   = $prompt;
+        $!editing  = True;
+        $!focus    = 'input';
+        $!selected = Nil;
+        $!scroll   = 0;
+        $!hist     = Nil;
+        @!cands    = ();
+        with $pending {
+            @!buf     = |.chomp.split("\n"), '';
+            $!pending = True;
+        }
+        else {
+            @!buf     = '';
+            $!pending = False;
+        }
+        $!row = @!buf.end;
+        $!col = @!buf[$!row].chars;
+    }
+
+    method buffer(--> Str:D) { @!buf.join("\n") }
+    method cursor() { ($!row, $!col) }
+
+    # Whether Ctrl-C dropped an incomplete submission, once.
+    method take-cancelled(--> Bool:D) {
+        my $c = $!cancelled;
+        $!cancelled = False;
+        $c
+    }
+
+    # The text that a key asked to page, once.
+    method take-page() {
+        my $p = $!page;
+        $!page = Str;
+        $p
+    }
+
+    method add-history(Str:D $entry --> Nil) {
+        $!history.push: $entry
+          if $entry ~~ /\S/ && !($!history && $!history[*-1] eq $entry);
+    }
+
+    # One key. Nil to go on, the input as a Str:D when it is submitted, or
+    # False at the end of input (Ctrl-D on an empty input).
+    method key(Str:D $k) {
+        @!cands = () unless $k eq 'Ctrl-I' && $!focus eq 'input';
+        given $k {
+            when 'Alt-CursorUp'   { self!select(-1); return Nil }
+            when 'Alt-CursorDown' { self!select(+1); return Nil }
+            when 'PageUp'         { self!scroll-by(+($!rows - 1)); return Nil }
+            when 'PageDown'       { self!scroll-by(-($!rows - 1)); return Nil }
+        }
+        $!focus eq 'transcript' ?? self!transcript-key($k) !! self!input-key($k)
+    }
+
+    method !transcript-key(Str:D $k) {
+        given $k {
+            when 'k'                      { self!select(-1) }
+            when 'j'                      { self!select(+1) }
+            when 'o' | 'Ctrl-I' | 'Ctrl-M' | 'Ctrl-J' { self!toggle }
+            when 'i' | "Alt-\r" | "Alt-\n" { self!pull }
+            when 'p' | 'Alt-p'            { self!page-selected }
+            when 'Ctrl-B'                 { self!scroll-by(+($!rows - 1)) }
+            when 'Ctrl-F'                 { self!scroll-by(-($!rows - 1)) }
+            when 'Ctrl-U'                 { self!scroll-by(+($!rows div 2)) }
+            when 'Ctrl-D'                 { self!scroll-by(-($!rows div 2)) }
+            when 'Ctrl-[' | 'Escape'      { self!to-input }
+            when 'Ctrl-C'                 { self!to-input }
+            default {
+                # typing goes back to the input
+                if self!printable($k) {
+                    self!to-input;
+                    return self!input-key($k);
+                }
+            }
+        }
+        Nil
+    }
+
+    method !input-key(Str:D $k) {
+        given $k {
+            # Enter typed ahead, before raw mode, arrives as Ctrl-J
+            when 'Ctrl-M' | 'Ctrl-J' {
+                $!editing = False;
+                return self.buffer;
+            }
+            when "Alt-\r" | "Alt-\n" { self!newline }
+            when 'Ctrl-C' {
+                $!cancelled = True if $!pending;
+                @!buf = '';
+                ($!row, $!col) = 0, 0;
+                if $!pending {
+                    $!pending = False;
+                    $!editing = False;
+                    return '';
+                }
+            }
+            when 'Ctrl-D' {
+                return False if !$!pending && self.buffer eq '';
+                self!delete-forward;
+            }
+            when 'Backspace' | 'Ctrl-H' { self!delete-back }
+            when 'Delete'               { self!delete-forward }
+            when 'CursorLeft'  | 'Ctrl-B' { self!left }
+            when 'CursorRight' | 'Ctrl-F' { self!right }
+            when 'CursorUp'   { $!row ?? self!line(-1) !! self!history(-1) }
+            when 'CursorDown' { $!row < @!buf.end ?? self!line(+1) !! self!history(+1) }
+            when 'Ctrl-P' { self!history(-1) }
+            when 'Ctrl-N' { self!history(+1) }
+            when 'Home' | 'CursorHome' | 'Ctrl-A' { $!col = 0 }
+            when 'End'  | 'CursorEnd'  | 'Ctrl-E' { $!col = @!buf[$!row].chars }
+            when 'Ctrl-K' { @!buf[$!row] = @!buf[$!row].substr(0, $!col) }
+            when 'Ctrl-U' {
+                @!buf[$!row] = @!buf[$!row].substr($!col);
+                $!col = 0;
+            }
+            when 'Ctrl-W' {
+                my $before = @!buf[$!row].substr(0, $!col);
+                my $kept   = $before.subst(/ \S+ \s* $ /, '');
+                @!buf[$!row] = $kept ~ @!buf[$!row].substr($!col);
+                $!col = $kept.chars;
+            }
+            when 'Ctrl-I' { self!complete }
+            default {
+                self!insert($k) if self!printable($k);
+            }
+        }
+        Nil
+    }
+
+    method !printable(Str:D $k --> Bool:D) {
+        $k.chars == 1 && $k.ord >= 32 && $k.ord != 127
+    }
+
+    method !insert(Str:D $s --> Nil) {
+        my $line = @!buf[$!row];
+        @!buf[$!row] = $line.substr(0, $!col) ~ $s ~ $line.substr($!col);
+        $!col += $s.chars;
+    }
+
+    method !newline(--> Nil) {
+        my $line = @!buf[$!row];
+        @!buf[$!row] = $line.substr(0, $!col);
+        @!buf.splice($!row + 1, 0, $line.substr($!col));
+        ++$!row;
+        $!col = 0;
+    }
+
+    method !delete-back(--> Nil) {
+        if $!col {
+            my $line = @!buf[$!row];
+            @!buf[$!row] = $line.substr(0, $!col - 1) ~ $line.substr($!col);
+            --$!col;
+        }
+        elsif $!row {
+            $!col = @!buf[$!row - 1].chars;
+            @!buf[$!row - 1] ~= @!buf[$!row];
+            @!buf.splice($!row, 1);
+            --$!row;
+        }
+    }
+
+    method !delete-forward(--> Nil) {
+        my $line = @!buf[$!row];
+        if $!col < $line.chars {
+            @!buf[$!row] = $line.substr(0, $!col) ~ $line.substr($!col + 1);
+        }
+        elsif $!row < @!buf.end {
+            @!buf[$!row] ~= @!buf[$!row + 1];
+            @!buf.splice($!row + 1, 1);
+        }
+    }
+
+    method !left(--> Nil) {
+        if $!col { --$!col }
+        elsif $!row { --$!row; $!col = @!buf[$!row].chars }
+    }
+
+    method !right(--> Nil) {
+        if $!col < @!buf[$!row].chars { ++$!col }
+        elsif $!row < @!buf.end { ++$!row; $!col = 0 }
+    }
+
+    method !line(Int:D $d --> Nil) {
+        $!row += $d;
+        $!col min= @!buf[$!row].chars;
+    }
+
+    method !set-buffer(Str:D $text --> Nil) {
+        @!buf = $text.split("\n");
+        $!row = @!buf.end;
+        $!col = @!buf[$!row].chars;
+    }
+
+    # Up and Down past the input's first and last lines.
+    method !history(Int:D $d --> Nil) {
+        my $n = $!history.elems;
+        return unless $n;
+        if $d < 0 {
+            without $!hist { $!draft = self.buffer; $!hist = $n }
+            return unless $!hist;
+            --$!hist;
+            self!set-buffer($!history[$!hist]);
+        }
+        else {
+            return without $!hist;
+            if ++$!hist >= $n {
+                $!hist = Nil;
+                self!set-buffer($!draft // '');
+            }
+            else {
+                self!set-buffer($!history[$!hist]);
+            }
+        }
+    }
+
+    # Tab: each Tab puts the next completion of the line in its place.
+    method !complete(--> Nil) {
+        unless @!cands {
+            return unless &!complete;
+            @!cands = (&!complete(@!buf[$!row], $!col) // ()).grep(*.defined).map(~*);
+            $!cand  = -1;
+            return unless @!cands;
+        }
+        $!cand = ($!cand + 1) % @!cands;
+        @!buf[$!row] = @!cands[$!cand];
+        $!col = @!buf[$!row].chars;
+    }
+
+    # The submissions on screen: the open one is in the input while it is
+    # being continued.
+    method !shown() {
+        my $open = $!transcript.current;
+        $!transcript.entries.grep({ !($!editing && $open && $_ === $open) }).List
+    }
+
+    method !select(Int:D $d --> Nil) {
+        my @ix = self!shown.map(*.index);
+        return unless @ix;
+        my $at = $!selected.defined ?? @ix.first($!selected, :k) !! Nil;
+        if !$at.defined {
+            return if $d > 0;
+            $at = @ix.end;
+        }
+        else {
+            $at += $d;
+            if $at > @ix.end { self!to-input; return }
+            $at max= 0;
+        }
+        $!selected = @ix[$at];
+        $!focus    = 'transcript';
+        $!reveal   = True;
+    }
+
+    method !to-input(--> Nil) {
+        $!selected = Nil;
+        $!focus    = 'input';
+        $!scroll   = 0;
+    }
+
+    method !entry($index) { $!transcript.entries.first(*.index == $index) }
+
+    method !toggle(--> Nil) {
+        with $!selected -> $i {
+            my $e = self!entry($i);
+            %!expanded{$i} = !%!expanded{$i} if $e && self!foldable($e);
+            $!reveal = True;
+        }
+    }
+
+    # Alt-Enter: the selected submission's source becomes the input.
+    method !pull(--> Nil) {
+        with $!selected -> $i {
+            with self!entry($i) {
+                self!set-buffer(.source);
+                $!hist = Nil;
+            }
+        }
+        self!to-input;
+    }
+
+    method !page-selected(--> Nil) {
+        with $!selected -> $i {
+            with self!entry($i) { $!page = self!body($_).join("\n") ~ "\n" }
+        }
+    }
+
+    method !scroll-by(Int:D $n --> Nil) {
+        $!scroll = max(0, $!scroll + $n);   # the frame caps it
+        $!reveal = False;
+    }
+
+    # What a submission shows below its source: its output, the value it
+    # showed, its error, and a failed command's exit status.
+    method !body($e) {
+        my @lines = $e.output.lines;
+        @lines.push: "\e[2m… output dropped: too much output in the session\e[0m"
+          if $e.cleared;
+        if $e.has-value {
+            my $key = $e.index ~ ' ' ~ $!cols;
+            my $text = %!value-cache{$key} //= (try &!value-text($e.value, $e.format, $!cols))
+              // $e.value.gist;
+            @lines.append: $text.lines;
+        }
+        @lines.append: .lines with $e.error;
+        @lines.push: "\e[2mexit {$e.status}\e[0m"
+          if $e.status && !$e.error.defined;
+        @lines
+    }
+
+    method !foldable($e --> Bool:D) {
+        $e.finished && self!body($e).elems > $!fold
+    }
+
+    # The lines of a submission, before they are wrapped to the width.
+    method !lines($e, Bool :$plain --> List) {
+        my $p    = $e.prompt;
+        my $mark = $p.trim-trailing;
+        my $sel  = !$plain && $!selected.defined && $e.index == $!selected;
+        my $sgr  = ($e.failed ?? "\e[31m" !! '') ~ ($sel ?? "\e[7m" !! '');
+        my @src  = $e.source.split("\n");
+        my @lines = ($sgr ?? "$sgr$mark\e[0m" ~ $p.substr($mark.chars) !! $p) ~ @src[0];
+        @lines.push: (' ' x $p.chars) ~ $_ for @src[1..*];
+        my @body = self!body($e);
+        if !$plain && self!foldable($e) && !%!expanded{$e.index} {
+            my $more = @body - $!fold-show;
+            @lines.append: @body[^$!fold-show];
+            @lines.push: "\e[2m… $more more line{'s' if $more != 1}\e[0m";
+        }
+        else {
+            @lines.append: @body;
+        }
+        @lines.List
+    }
+
+    # A line cut into rows of the width. SGR codes take no room and carry
+    # over to the next row; other escapes are dropped, a tab goes to the
+    # next multiple of 8, and a carriage return leaves what follows it.
+    method !wrap(Str:D $line --> List) {
+        my $w    = $!cols max 1;
+        my $text = $line.contains("\r")
+          ?? ($line.split("\r").grep(*.chars).tail // '')
+          !! $line;
+        my @rows;
+        my $row = '';
+        my $n   = 0;
+        my $sgr = '';
+        for $text.comb(/ \e [ '[' <[\x30..\x3F]>* <[\x20..\x2F]>* <[\x40..\x7E]>
+                            | ']' <-[\x07\e]>* [ \x07 | \e '\\' ]?
+                            | . ]?
+                        | . /) -> $t {
+            if $t.starts-with("\e") {
+                if $t ~~ / ^ \e '[' <[0..9;:]>* 'm' $ / {
+                    $row ~= $t;
+                    $sgr = $t eq "\e[0m" | "\e[m" ?? '' !! $sgr ~ $t;
+                }
+                next;
+            }
+            my $c = $t eq "\t" ?? ' ' x (8 - $n % 8)
+                 !! $t.ord < 32 || $t.ord == 127 ?? ''
+                 !! $t;
+            for $c.comb -> $ch {
+                if $n == $w {
+                    @rows.push: $row ~ ($sgr ?? "\e[0m" !! '');
+                    $row = $sgr;
+                    $n   = 0;
+                }
+                $row ~= $ch;
+                ++$n;
+            }
+        }
+        @rows.push: $row ~ ($sgr ?? "\e[0m" !! '');
+        @rows.List
+    }
+
+    # The screen: `rows`, $.rows of them, and `cursor`, the cursor's row
+    # and column, or Nil when it is off the screen or nothing is edited.
+    method frame(--> Map:D) {
+        my @rows;
+        my $sel-row;
+        for self!shown -> $e {
+            $sel-row = @rows.elems
+              if $!selected.defined && $e.index == $!selected;
+            @rows.append: self!wrap($_) for self!lines($e);
+        }
+        my $cursor;
+        if $!editing {
+            my $indent = $!prompt.chars;
+            for @!buf.kv -> $i, $line {
+                my $lead = $i ?? ' ' x $indent !! $!prompt;
+                if $i == $!row {
+                    my $at = $indent + $!col;
+                    my $w  = $!cols max 1;
+                    # at the end of a full row the cursor starts the next
+                    $cursor = (@rows.elems + $at div $w, $at % $w);
+                }
+                @rows.append: self!wrap($lead ~ $line);
+                @rows.push: '' if $i == $!row && $cursor[0] >= @rows.elems;
+            }
+        }
+
+        my $total = @rows.elems;
+        my $h     = $!rows max 1;
+        my $max   = max(0, $total - $h);
+        if $!reveal && $sel-row.defined {
+            my $top = $total - $h - $!scroll;
+            $!scroll = $total - $h - $sel-row if $sel-row < $top;
+            $!scroll = $total - $sel-row - 1  if $sel-row >= $top + $h;
+            $!reveal = False;
+        }
+        $!scroll = ($!scroll max 0) min $max;
+        my $top  = max(0, $total - $h - $!scroll);
+        my @view = @rows[$top ..^ min($total, $top + $h)];
+        @view.push: '' while @view < $h;
+        $cursor = $cursor && $top <= $cursor[0] < $top + $h
+          ?? ($cursor[0] - $top, $cursor[1]) !! Nil;
+        Map.new: (rows => @view.List, cursor => $cursor)
+    }
+
+    # The screen as text, with no SGR codes and no trailing blanks.
+    method text(--> Str:D) {
+        self.frame<rows>.map(*.subst(/ \e '[' <[0..9;:]>* 'm' /, '', :g).trim-trailing)
+          .join("\n").subst(/ \n+ $ /, '')
+    }
+
+    # The transcript as irak would have printed it: unfolded and not
+    # wrapped, for the scrollback when TEM ends.
+    method plain(--> Str:D) {
+        $!transcript.entries.map({ self!lines($_, :plain).map(* ~ "\n").join }).join
+    }
+}
+
+# A handle that keeps what is written to it: TEM lays out the text of a
+# value that irak prints.
+class REPL::TEM::Collect is IO::Handle {
+    has Str $.text = '';
+    submethod TWEAK() { self.encoding: 'utf8' }
+    method WRITE(Blob:D $buf --> True) { $!text ~= $buf.decode('utf8-c8') }
+    method t(--> True) { }
+    method opened(--> True) { }
+    method close(--> True) { }
+    method flush(--> True) { }
+}
+
+# vim: expandtab shiftwidth=4

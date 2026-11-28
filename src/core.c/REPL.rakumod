@@ -326,6 +326,11 @@ do {
             $cli.save-history($.history-file);
         }
 
+        # irak's TEM reads raw keys from the line editor's terminal input,
+        # and shares its history (rak-plans/features/tem.md).
+        method irak-raw-input() { $cli }
+        method irak-history()   { $cli.history }
+
         # irak OSC 133 marks may wrap the prompt: this editor prints the
         # prompt verbatim and takes the input field's start column from a
         # cursor-position query, so escapes in the prompt are not counted
@@ -616,6 +621,15 @@ do {
         # (rak-plans/features/tem.md). What irak prints goes into it through
         # a REPL::Transcript::Tee on $*OUT.
         has $.transcript = REPL::Transcript.new;
+        # irak: TEM, when IRAK_TEM=1 (rak-plans/features/tem.md): the model,
+        # the line editor's input it reads keys from, the prompt of the
+        # submission being continued, and a pending redraw.
+        has $!tem;
+        has $!tem-in;
+        has $!tem-keys;                 # decoded keys, kept between reads
+        has Str $!tem-prompt = '';
+        has $!tem-lock = Lock.new;
+        has Bool $!tem-due = False;
         # irak: rak's config and state folders were looked at this session.
         has Bool $!irak-dirs-made;
 
@@ -1496,11 +1510,16 @@ do {
             # later, in a block around the loop, it made the CORE build run
             # out of memory. At top level $*OUT is only in PROCESS.
             my $*OUT = CALLERS::<$*OUT> // PROCESS::<$OUT>;
+            # TEM records $*ERR too, for the same reason
+            my $*ERR = CALLERS::<$*ERR> // PROCESS::<$ERR>;
             my int $stopped;     # did we press CTRL-c just now?
             my $previous-evals := IterationBuffer.new;  # previous values
             signal(SIGINT).tap: {
                 # CTRL-c in the pager is the pager's
-                unless IrakPage.paging {
+                if $!tem {
+                    exit if $stopped++;
+                }
+                elsif !IrakPage.paging {
                     exit if $stopped++;
                     say "Pressed CTRL-c, press CTRL-c again to exit";
                     print self.interactive_prompt($previous-evals.elems);
@@ -1531,6 +1550,11 @@ do {
                   && (!$!irak-pinned || $topic-prefix eq '! ')
             }
             sub reset(--> Nil) {
+                if $!tem && $code ~~ /\S/ {
+                    my $entry = $topic-prefix ~ $code.chomp;
+                    # the line editor's history: it saves it
+                    $!tem.add-history($entry);
+                }
                 $code = '';
                 $topic-prefix = '';
                 $prompt = self.interactive_prompt($previous-evals.elems);
@@ -1556,6 +1580,13 @@ do {
             $*OUT = irak()
               ?? REPL::Transcript::Tee.new(:out($!osc133-out), :$!transcript)
               !! $!osc133-out;
+            # irak: TEM draws the transcript itself, so what is printed
+            # goes only into it.
+            if irak() && self!tem-start {
+                $*OUT.out = Nil;
+                $*ERR = REPL::Transcript::Tee.new(:out(Nil), :$!transcript);
+                $!osc133 = False;
+            }
 
             REPL: loop {
                 # Why doesn't the catch-default in repl-eval catch all?
@@ -1570,7 +1601,10 @@ do {
                 }
                 $!irak-before = $code;
                 $!osc133-fresh = $code !~~ /\S/;
-                $newcode = do {
+                $!tem-prompt = ~$prompt if $!tem && $!osc133-fresh;
+                $newcode = $!tem
+                  ?? self!tem-read($!osc133-fresh ?? Str !! $code)
+                  !! do {
                     # the line editor draws on the terminal, unrecorded
                     my $*OUT = $!osc133-out;
                     self.repl-read(
@@ -1589,13 +1623,24 @@ do {
                     last;
                 }
 
+                # TEM: Ctrl-C dropped the submission being continued
+                if $!tem && $!tem.take-cancelled {
+                    $!transcript.finish(130);
+                    $!irak-failed = True;
+                    $code = '';
+                    reset;
+                    next;
+                }
+
                 # irak: a fresh line that is not blank starts a submission
                 # in the transcript; a continuation line adds to it.
                 if irak() {
                     $!osc133-fresh
                       ?? ($!transcript.start(:prompt(~$prompt), :source($newcode))
                             if $newcode ~~ /\S/)
-                      !! $!transcript.continue($newcode);
+                      !! $!tem
+                        ?? $!transcript.revise($topic-prefix ~ $newcode)
+                        !! $!transcript.continue($newcode);
                 }
 
                 # irak: a lone `-` on the line of a fresh submission is not
@@ -1676,6 +1721,7 @@ do {
                     }
                 }
 
+                $code = '' if $!tem;    # TEM gives the whole input again
                 $code = $code ~ $newcode ~ "\n";
 
                 if $code ~~ /^ <.ws> $/ {
@@ -1688,7 +1734,8 @@ do {
 
                 # irak holds what the submission prints, to page it.
                 my $tty  := $*OUT;
-                my $page := irak() ?? IrakPage.for($!osc133-out, $!transcript) !! Nil;
+                my $page := irak() && !$!tem
+                  ?? IrakPage.for($!osc133-out, $!transcript) !! Nil;
                 my $exception;
                 # atuin's duration is the run time of the submission's code:
                 # the last evaluation of a multi-line submission runs it.
@@ -1863,6 +1910,7 @@ do {
                 reset;
             }
 
+            self!tem-stop;
             # A test and debugging hook: the transcript as JSON.
             if irak() && %*ENV<RAKUDO_IRAK_TRANSCRIPT> -> $file {
                 try $file.IO.spurt: $!transcript.to-json;
@@ -1943,6 +1991,150 @@ do {
 
         # The prompt to read: red after a failed submission, in irak on a
         # terminal whose line editor takes escapes in the prompt.
+        # irak: TEM (rak-plans/features/tem.md). REPL::TEM is the model;
+        # these methods give it the terminal: the alternate screen, raw keys
+        # from the line editor, and its frames, drawn whole.
+
+        # Start TEM when IRAK_TEM asks for it and the line editor gives raw
+        # input; False otherwise.
+        method !tem-start(--> Bool:D) {
+            return False unless %*ENV<IRAK_TEM> && $*IN.t && $!osc133-out.t;
+            my $in := self.?irak-raw-input;
+            return False without $in;
+            $!tem-in := $in;
+            # One tap for the session: keys typed ahead stay queued while
+            # a submission runs, where a react per read would drop them.
+            $!tem-keys = Channel.new;
+            $in.decoded.tap: { $!tem-keys.send: $_ };
+            $!tem = REPL::TEM.new(
+              :$!transcript,
+              :history(self.?irak-history // []),
+              :value-text(-> Mu $value, $format, $width {
+                  self!tem-value-text($value, $format, $width)
+              }),
+              :complete(-> $line, $pos {
+                  eager self.?completions-for-line($line, $pos) // ()
+              }));
+            self!tem-resize;
+            $!osc133-out.print: "\e[?1049h";
+            # output that arrives while a submission runs
+            $!transcript.events.tap: { self!tem-later };
+            signal(SIGWINCH).tap: { self!tem-resize; self!tem-draw };
+            # `exit` leaves the alternate screen first
+            my &exit = &*EXIT;
+            PROCESS::<&EXIT> := -> $status { self!tem-stop; exit($status) };
+            True
+        }
+
+        method !tem-resize(--> Nil) {
+            my ($rows, $cols) = terminal-size();
+            $!tem-lock.protect: {
+                with $!tem { .rows = $rows; .cols = $cols }
+            }
+        }
+
+        # The text of a value, as irak would print it at $width.
+        method !tem-value-text(Mu $value, $format, Int $width --> Str:D) {
+            my $f = $format // '';
+            return Rakudo::Internals::RakTable.render($value, :$width, :color).chomp
+              if $f eq 'table';
+            return Rakudo::Internals::RakFormat.format($value, :color).chomp
+              if $f eq 'JSON';
+            with Rakudo::Internals::RakTable.value-text($value) { return $_ }
+            my $h = REPL::TEM::Collect.new;
+            { my $*OUT = $h; self.repl-print($value) }
+            $h.text.chomp
+        }
+
+        # Draw the whole frame; synchronized output keeps it from flickering.
+        method !tem-draw(--> Nil) {
+            $!tem-lock.protect: {
+                with $!tem -> $tem {
+                    my $frame = $!transcript.protect: { $tem.frame };
+                    my $out = "\e[?2026h\e[?25l";
+                    for $frame<rows>.kv -> $i, $row {
+                        $out ~= "\e[{$i + 1};1H\e[0m\e[2K$row";
+                    }
+                    with $frame<cursor> {
+                        $out ~= "\e[{.[0] + 1};{.[1] + 1}H\e[?25h";
+                    }
+                    $out ~= "\e[0m\e[?2026l";
+                    $!osc133-out.print: $out;
+                    $!osc133-out.flush;
+                }
+            }
+        }
+
+        # A redraw soon, for output written while a submission runs: at
+        # most one every 30 ms.
+        method !tem-later(--> Nil) {
+            my $schedule = $!tem-lock.protect: {
+                $!tem && !$!tem.editing && !$!tem-due && ($!tem-due = True)
+            };
+            Promise.in(0.03).then({
+                $!tem-lock.protect: { $!tem-due = False };
+                self!tem-draw;
+            }) if $schedule;
+        }
+
+        # Read a submission in TEM: the whole input, Str when input ends.
+        # $pending is the incomplete submission it continues.
+        method !tem-read(Str $pending) {
+            my $in := $!tem-in;
+            $!tem-lock.protect: {
+                $!tem.begin(:prompt($!tem-prompt), :$pending);
+            }
+            $in.enter-raw-mode;
+            LEAVE $in.leave-raw-mode(:!nl);
+            self!tem-draw;
+            my $result;
+            loop {
+                my $event := $!tem-keys.receive;
+                last unless $event.defined;     # input ended
+                my $key = $in.decode-keyname($event)
+                  // ($event ~~ Str ?? $event !! Str);
+                with $key {
+                    my $r = $!tem-lock.protect: { $!tem.key($key) };
+                    with $!tem.take-page -> $text {
+                        self!tem-page($text);
+                    }
+                    if $r ~~ Str:D      { $result = $r; last }
+                    elsif $r === False { last }
+                }
+                self!tem-draw;
+            }
+            # what the submission prints shows below it at once
+            self!tem-draw;
+            $result
+        }
+
+        # Show $text in the pager, off TEM's screen.
+        method !tem-page(Str:D $text --> Nil) {
+            my $in := $!tem-in;
+            $in.leave-raw-mode(:!nl);
+            $!osc133-out.print: "\e[?1049l";
+            # the summary irak prints after paging is not wanted here
+            IrakPage.page($text, Nil, REPL::TEM::Collect.new)
+              if IrakPage.command;
+            $!osc133-out.print: "\e[?1049h";
+            $in.enter-raw-mode;
+        }
+
+        # Leave TEM: the terminal's scrollback comes back, and the session
+        # is printed into it.
+        method !tem-stop(--> Nil) {
+            $!tem-lock.protect: {
+                with $!tem -> $tem {
+                    $!tem = Nil;
+                    $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
+                    $!osc133-out.print: $!transcript.protect: { $tem.plain };
+                    $!osc133-out.flush;
+                    $*OUT.out = $!osc133-out
+                      if nqp::istype($*OUT, REPL::Transcript::Tee);
+                }
+            }
+        }
+
         method irak-prompt(Str:D $prompt --> Str:D) {
             $!irak-failed && irak() && $prompt.ends-with(' ')
               && so(self.?osc133-capable) && (try $*OUT.t)
