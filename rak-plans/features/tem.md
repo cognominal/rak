@@ -124,9 +124,10 @@ On the `irak-tem` branch, in steps that can each be merged:
    frames drawn with synchronized output. While a submission runs, `$*OUT` and
    `$*ERR` go only into the transcript, which redraws at most every 30 ms. The keys
    of the table above work except `Alt-f`, which is step 5. An incomplete
-   submission stays in the input as one multi-line edit. Enter submits it; Alt-Enter adds a line. Tab is irak's own completion (paths,
-   selectors, methods, `!n`): several candidates go to fzf, which gets the terminal
-   as the pager does, and Tab cycles through them where fzf is missing. Leaving TEM
+   submission stays in the input as one multi-line edit. Enter submits it;
+   Alt-Enter adds a line. Tab is irak's own completion (paths, selectors,
+   methods, `!n`): several candidates go to fzf, which gets the terminal as the
+   pager does, and Tab cycles through them where fzf is missing. Leaving TEM
    prints a plain copy of the transcript: the submissions made in TEM, since the
    earlier ones are in the scrollback already. Also done:
    - the `tem` builtin, alone on a line, turns TEM on or off mid-session;
