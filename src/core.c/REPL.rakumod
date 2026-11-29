@@ -120,6 +120,19 @@ do {
               !! nextsame
         }
 
+        # Parses $bytes as if they were typed: the keys rak-pty took back
+        # from a command that did not read them. The parser is stopped while
+        # a submission runs, so they come before any key typed later.
+        method replay(Blob:D $bytes --> Nil) {
+            # a class: a type object, so not defined but Nil when missing
+            my $class := self.^mro.first({
+                .^attributes(:local).first(*.name eq '$!parse')
+            });
+            return if nqp::eqaddr($class, Nil);
+            my $parse := nqp::getattr(self, nqp::decont($class), '$!parse');
+            $parse($_) for ((try $bytes.decode) // $bytes.decode('latin-1')).ords;
+        }
+
         method !resize(--> Nil) {
             my $field = self.input-field or return;
             self!redraw($field.buffer.contents, $field.insert-cursor.pos);
@@ -2036,8 +2049,8 @@ do {
             $!transcript.events.tap: { self!tem-later };
             signal(SIGWINCH).tap: { self!tem-resize; self!tem-draw };
             # external commands run on a pty, into the transcript
-            RAK-TERMINAL-RUNNER(-> @argv, :$in, :$err {
-                self!tem-run(@argv, :$in, :$err)
+            RAK-TERMINAL-RUNNER(-> @argv, :$in, :$err, Mu :$text {
+                self!tem-run(@argv, :$in, :$err, :$text)
             }) if self!tem-pty;
             # `exit` leaves the alternate screen first
             my &exit = &*EXIT;
@@ -2181,21 +2194,24 @@ do {
         # Runs an external command on rak-pty, for RAK-RUN-COMMAND: what it
         # writes goes into the transcript, and a full-screen program gets the
         # terminal. :in and :err are '-' or the handles it reads and writes
-        # its errors to. Returns its wait status.
-        method !tem-run(@argv, :$in, :$err) {
+        # its errors to; :text, the strings it reads instead, from a rak
+        # value. The keys it did not read go to the next prompt. Returns its
+        # wait status.
+        method !tem-run(@argv, :$in, :$err, Mu :$text) {
             my $pty := self!tem-pty or return Nil;
-            my $proc := Proc::Async.new($pty,
-              |('-i' if nqp::istype($in, IO::Handle)),
+            my $proc := Proc::Async.new($pty, :w($text.defined),
+              |('-i' if nqp::istype($in, IO::Handle) || $text.defined),
               |('-e' if nqp::istype($err, IO::Handle)),
               '--', |@argv);
             $proc.bind-stdin($in)   if nqp::istype($in, IO::Handle);
             $proc.bind-stderr($err) if nqp::istype($err, IO::Handle);
-            # Bytes, seen as latin-1 to find the marker and the pty's \r\n
-            # (utf8-c8 text does not always make \r\n one grapheme); the
-            # transcript decodes them.
-            my $marker = "\e]rak-pty;full-screen\a";
-            my $held   = '';        # a split marker or \r\n, for the next chunk
-            my $full   = False;
+            # Bytes, seen as latin-1 to find rak-pty's markers and the
+            # pty's \r\n (utf8-c8 text does not always make \r\n one
+            # grapheme); the transcript decodes them.
+            my $tag  = "\e]rak-pty;";
+            my $held = '';          # a split marker or \r\n, for the next chunk
+            my $full = False;
+            my $keys = Buf.new;
             my sub out(Str:D $bytes) {
                 $!transcript.output($bytes.subst("\r\n", "\n", :g).encode('latin-1'))
                   if $bytes;
@@ -2203,26 +2219,43 @@ do {
             $proc.stdout(:bin).tap: -> $chunk {
                 my $text = $held ~ $chunk.decode('latin-1');
                 $held = '';
-                with $text.index($marker) -> $at {
-                    # rak-pty writes nothing more until it has the signal
+                loop {
+                    my $at = $text.index($tag);
+                    without $at {
+                        my $keep = ($tag.chars - 1 ... 1).first({
+                            $text.ends-with($tag.substr(0, $_))
+                        }) // ($text.ends-with("\r") ?? 1 !! 0);
+                        $held = $text.substr($text.chars - $keep);
+                        out($text.substr(0, $text.chars - $keep));
+                        last;
+                    }
                     out($text.substr(0, $at));
-                    $full = True;
-                    $!tem-lock.protect: { $!tem-full = True };
-                    $proc.kill(SIGUSR1);
-                }
-                else {
-                    my $keep = ($marker.chars - 1 ... 1).first({
-                        $text.ends-with($marker.substr(0, $_))
-                    }) // ($text.ends-with("\r") ?? 1 !! 0);
-                    $held = $text.substr($text.chars - $keep);
-                    out($text.substr(0, $text.chars - $keep));
+                    my $end = $text.index("\a", $at);
+                    without $end { $held = $text.substr($at); last }
+                    my $what = $text.substr($at + $tag.chars, $end - $at - $tag.chars);
+                    $text = $text.substr($end + 1);
+                    if $what eq 'full-screen' {
+                        # rak-pty writes nothing more until it has the signal
+                        $full = True;
+                        $!tem-lock.protect: { $!tem-full = True };
+                        $proc.kill(SIGUSR1);
+                    }
+                    elsif $what.starts-with('keys;') {
+                        $keys.append: $what.substr(5).comb(2).map({ :16($_) });
+                    }
                 }
             };
             $proc.stderr(:bin).tap(-> $chunk { out($chunk.decode('latin-1')) })
               unless nqp::istype($err, IO::Handle);
             my $done := $proc.start(:cwd($*CWD));
+            start {
+                CATCH { default { } }      # the command went away: stop writing
+                await $proc.print($_) for $text.list;
+                $proc.close-stdin;
+            } if $text.defined;
             my $result := try await $done;
             out($held);
+            $!tem-in.?replay($keys) if $keys;
             if $full {
                 # back from the program: TEM's screen, with the modes a
                 # full-screen program may have left on turned off

@@ -2,13 +2,14 @@ use Test;
 
 # TEM runs external commands on rak-pty (src/rak-pty/rak-pty.c): a command
 # still sees a terminal, its output goes into the transcript instead of over
-# TEM's screen, ^C reaches it, and a full-screen program gets the terminal.
+# TEM's screen, ^C reaches it, a full-screen program gets the terminal, and
+# the keys it did not read go to the next prompt.
 # See rak-plans/features/tem.md, step 3.
 
 my $root = $*PROGRAM.absolute.IO.parent(4);
 my $pty  = $root.add('rak-pty');
 plan :skip-all('rak-pty is not built') unless $pty.x;
-plan 3;
+plan 5;
 
 # Typed into a real session: each item is typed, then Enter, after its pause.
 sub session(*@typed) {
@@ -61,4 +62,18 @@ subtest 'a full-screen program gets the terminal' => {
     nok @e[0]<output>.contains('FULLSCREEN'), 'without what it drew';
     ok $screen.contains('FULLSCREEN'), 'which went to the terminal';
     is @e[1]<output>, "back\n", 'TEM comes back';
+}
+
+subtest 'a rak value fed to a command' => {
+    my ($screen, @e) = session q[< b c a > |- ^sort], q[say 'done'];
+    is @e.elems, 2, 'two submissions';
+    is @e[0]<output>, "a\nb\nc\n", 'its output goes into the transcript';
+    is @e[1]<output>, "done\n", 'irak goes on';
+}
+
+subtest 'keys typed ahead reach the next prompt' => {
+    my ($screen, @e) = session '/bin/sleep 4', "say 'typed'\r" => 4;
+    is @e.elems, 2, 'two submissions';
+    is @e[1]<source>.trim, "say 'typed'", 'the command did not read them';
+    is @e[1]<output>, "typed\n", 'they ran as the next submission';
 }

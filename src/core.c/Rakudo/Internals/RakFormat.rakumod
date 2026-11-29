@@ -1143,9 +1143,10 @@ sub RAK-RUN-COMMAND(Str:D $name, $capture is copy, *@args,
     my %caps = Rakudo::Internals::RakCatalog.caps($name, @args);
     my $text := $feed && $in ~~ Bool
       ?? RAK-PIPE-TEXT($stdin, $name, %caps<reads>) !! Nil;
-    if $RAK-TERMINAL-RUNNER.defined && nqp::istype($out, Str) && $out eq '-'
-      && nqp::not_i(nqp::istype($in, Bool)) {
-        my $status := $RAK-TERMINAL-RUNNER(($name, |@args.map(*.Str)).List, :$in, :$err);
+    if $RAK-TERMINAL-RUNNER.defined && nqp::istype($out, Str) && $out eq '-' {
+        my $status := nqp::istype($in, Bool)
+          ?? $RAK-TERMINAL-RUNNER(($name, |@args.map(*.Str)).List, :in('-'), :$err, :$text)
+          !! $RAK-TERMINAL-RUNNER(($name, |@args.map(*.Str)).List, :$in, :$err);
         with $status {
             my $proc := Rakudo::Internals::RakProc.new(
               :exitcode($status +> 8), :signal($status +& 0xFF),

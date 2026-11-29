@@ -13,13 +13,19 @@
  * irak does not read the terminal while a submission runs.
  *
  * -i keeps rak-pty's standard input as the command's (a file or a pipe):
- *    then only ^C, ^\ and ^Z are sent on.
+ *    then only ^C, ^\ and ^Z are sent on, and the other keys are kept.
  * -e keeps rak-pty's standard error as the command's.
  *
  * A full-screen program: when the command switches to the alternate screen,
  * rak-pty writes HANDOVER on its standard output and waits for irak's
  * SIGUSR1, which says irak stopped drawing. From then on it writes the
  * command's output to /dev/tty directly.
+ *
+ * Keys the command did not read: when it exits, rak-pty takes back what is
+ * left in the pty's input (the line discipline has already applied the
+ * erase keys, and gave Enter as \n, turned back into \r) and the keys it
+ * kept, and writes them on its standard output as KEYS, then the bytes in
+ * hex, then BEL, so that irak can hand them to its next prompt.
  *
  * rak-pty exits with the command's status, or dies of the signal that killed
  * it; 127 when the command could not be run.
@@ -46,9 +52,11 @@
 #  include <util.h>
 #else
 #  include <pty.h>
+#  include <utmp.h>              /* login_tty */
 #endif
 
 #define HANDOVER "\033]rak-pty;full-screen\007"
+#define KEYS     "\033]rak-pty;keys;"
 
 static const char *alt_screen[] = { "\033[?1049h", "\033[?1047h", "\033[?47h" };
 #define N_ALT (sizeof alt_screen / sizeof *alt_screen)
@@ -109,6 +117,51 @@ static long find_alt(const char *buf, size_t n, size_t *hold) {
     return -1;
 }
 
+/* The keys typed ahead: those kept with -i, then those left unread. */
+static char kept[4096];
+static size_t n_kept = 0;
+
+static void keep(const char *p, size_t n) {
+    if (n > sizeof kept - n_kept) n = sizeof kept - n_kept;
+    memcpy(kept + n_kept, p, n);
+    n_kept += n;
+}
+
+/* What the command left in the pty's input. Turning ICANON off makes a
+ * partly typed line readable too. */
+static void take_back(int slave) {
+    struct termios t;
+    if (tcgetattr(slave, &t) == 0) {
+        t.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
+        t.c_cc[VMIN] = 0;
+        t.c_cc[VTIME] = 0;
+        tcsetattr(slave, TCSANOW, &t);
+    }
+    fcntl(slave, F_SETFL, fcntl(slave, F_GETFL) | O_NONBLOCK);
+    char k[1024];
+    ssize_t n;
+    while ((n = read(slave, k, sizeof k)) > 0) {
+        for (ssize_t i = 0; i < n; i++)
+            if (k[i] == '\n') k[i] = '\r';
+        keep(k, (size_t)n);
+    }
+}
+
+static void give_back(void) {
+    if (!n_kept) return;
+    static const char hex[] = "0123456789abcdef";
+    char out[sizeof KEYS + 2 * sizeof kept + 1];
+    size_t o = 0;
+    memcpy(out, KEYS, sizeof KEYS - 1);
+    o = sizeof KEYS - 1;
+    for (size_t i = 0; i < n_kept; i++) {
+        out[o++] = hex[(unsigned char)kept[i] >> 4];
+        out[o++] = hex[(unsigned char)kept[i] & 15];
+    }
+    out[o++] = '\007';
+    write_all(1, out, o);
+}
+
 static void set_size(int master) {
     struct winsize ws;
     if (tty >= 0 && ioctl(tty, TIOCGWINSZ, &ws) == 0 && ws.ws_col)
@@ -155,13 +208,21 @@ int main(int argc, char **argv) {
     sa.sa_handler = on_usr1;
     sigaction(SIGUSR1, &sa, NULL);
 
-    int master;
-    pid_t pid = forkpty(&master, NULL, NULL, &ws);
+    /* rak-pty keeps the slave open too: to take back the unread keys, and
+     * so that a command's background child does not keep it waiting. */
+    int master, slave;
+    if (openpty(&master, &slave, NULL, NULL, &ws) < 0) {
+        perror("rak-pty: openpty");
+        return 127;
+    }
+    fcntl(master, F_SETFD, FD_CLOEXEC);
+    pid_t pid = fork();
     if (pid < 0) {
-        perror("rak-pty: forkpty");
+        perror("rak-pty: fork");
         return 127;
     }
     if (pid == 0) {
+        if (login_tty(slave) < 0) _exit(127);
         signal(SIGCHLD, SIG_DFL);
         signal(SIGWINCH, SIG_DFL);
         signal(SIGUSR1, SIG_DFL);
@@ -175,6 +236,7 @@ int main(int argc, char **argv) {
     }
     if (in >= 0)  close(in);
     if (err >= 0) close(err);
+    fcntl(slave, F_SETFD, FD_CLOEXEC);
 
     if (tty >= 0 && tcgetattr(tty, &saved) == 0) {
         struct termios t = saved;
@@ -218,6 +280,7 @@ int main(int argc, char **argv) {
                     for (ssize_t i = 0; i < n; i++)
                         if (k[i] == 3 || k[i] == 28 || k[i] == 26)
                             write_all(master, k + i, 1);
+                        else keep(k + i, 1);
                 }
             }
         }
@@ -260,6 +323,8 @@ int main(int argc, char **argv) {
     }
     if (!exited) waitpid(pid, &status, 0);
     restore();
+    take_back(slave);
+    give_back();
     if (WIFSIGNALED(status)) {
         int s = WTERMSIG(status);
         struct rlimit no = { 0, 0 };

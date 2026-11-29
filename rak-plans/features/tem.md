@@ -137,21 +137,23 @@ On the `irak-tem` branch, in steps that can each be merged:
    - external commands drew over TEM's screen: step 3 now runs them on a pty;
    - widths count characters, so a wide character is one column too narrow.
 3. pty capture, and the hand-over to full-screen programs.
-   Started: `rak-pty` (`src/rak-pty/rak-pty.c`), a small C helper built next to
+   Done: `rak-pty` (`src/rak-pty/rak-pty.c`), a small C helper built next to
    `rakudo-m` and installed in `bin/`, runs the command on a pty of its own with
    the terminal's size. In TEM, `RAK-RUN-COMMAND` hands it every command whose
-   output would reach the terminal, and its output goes into the transcript.
-   While the command runs, rak-pty owns the keyboard: the keys go to the
-   command's pty, so `^C` interrupts it. When the command switches to the
-   alternate screen, rak-pty tells irak, which stops drawing, and relays the
-   terminal directly until the command ends; the transcript notes "(full
-   screen)". Not done yet:
-   - a command fed a rak value (`@lines | sort`) still writes to the terminal;
-   - keys typed ahead while a command runs go to it, and are lost if it does
-     not read them;
+   output would reach the terminal, and its output goes into the transcript. A
+   command fed by a rak value (`@lines | ^sort`) reads it through a pipe, and
+   one fed by a command or a file reads that. While the command runs, rak-pty
+   owns the keyboard: the keys go to the command's pty, so `^C` interrupts it.
+   When the command exits, rak-pty takes back the keys it did not read and irak
+   replays them into its next prompt, as a shell gets the keys typed ahead; they
+   are also echoed into the command's output, as on a terminal. When the
+   command switches to the alternate screen, rak-pty tells irak, which stops
+   drawing, and relays the terminal directly until the command ends; the
+   transcript notes "(full screen)". Not done yet:
    - a full-screen program is recognised only by its switch to the alternate
      screen, not from a list of names;
-   - Windows has no rak-pty: commands write to the terminal as before.
+   - Windows has no rak-pty: commands write to the terminal as before;
+   - `make install` copying rak-pty has not been tried.
 4. Mouse and OSC 52.
 5. The stages line and the expr line ([irak feedback](irak-feedback.md)).
 
