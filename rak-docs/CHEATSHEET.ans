@@ -381,8 +381,11 @@ lone word naming a program on [3m$PATH[0m.
     [36msay[0m $? == 0, $?->exitcode      [2m# $? is the last exit status, a Proc[0m
     make 2>err >out >>log <in 2>&1 [2m# redirections, touching their target[0m
 
+A path is a command too: [34m./x[0m, [34m~/bin/x[0m, and [34m/bin/ls[0m when that file exists.
 In arguments, a leading [1m/[0m starts a naked path and [1mm/[0m starts a regex; write
-[34m./m/x[0m for a relative path named [1mm/…[0m.
+[34m./m/x[0m for a relative path named [1mm/…[0m. A leading [1m~[0m or [1m~/[0m is your home
+directory and [1m~name/[0m that user's (the slash matters: [1m~name[0m is a [1m~[0m variable),
+also in redirections: [1;32mls[0m >[34m~/out[0m.
 
 Builtins:
 

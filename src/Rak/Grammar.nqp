@@ -2317,6 +2317,7 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
         || '.' '.'? '/' <[a..zA..Z0..9_./\-]>*
         || '/' <[a..zA..Z_.]> <[a..zA..Z0..9_./\-]>*
         || <[a..zA..Z_]> <[a..zA..Z0..9_./\-]>*
+        || <rak-tilde> $<rest>=[<[a..zA..Z0..9_./\-]>*]
     }
 
     token redir-quoted-filename {
@@ -2336,6 +2337,14 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
         | '^' <identifier> $<forced>=<?>
         | <identifier> <!before '('>
           <?{ self.rak-is-command(~$<identifier>) }>
+          # A path: `./x`, `../x`, `~/x`, `~name/x`, or `/x` naming a file
+          # (else `/x/` stays a regex).
+        | $<path>=[ [ '.' '.'? '/' | <rak-tilde> <?before '/'> ]
+                    <[a..zA..Z0..9_./+,@%:=\-]>* ]
+        | $<abs>=[ '/' <[a..zA..Z0..9_.+,@%:=\-]> <[a..zA..Z0..9_./+,@%:=\-]>* ]
+          <?before \s | ';' | '}' | ')' | $>
+          <?{ nqp::stat(~$<abs>, nqp::const::STAT_EXISTS)
+              && !nqp::stat(~$<abs>, nqp::const::STAT_ISDIR) }>
         ]
         <!before <[\w\-']>>
         [ \h+ <!before '|' '-'? [ \h | \v ]> [ <rak-redir> || <rak-arg> ] ]* \h*
@@ -2586,7 +2595,15 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
         ]
     }
 
-    token rak-arg { <rak-piece>+ }
+    token rak-arg { [ <rak-tilde> <rak-piece>* || <rak-piece>+ ] }
+
+    # A leading `~` is the home directory: `~` and `~/…` the user's own,
+    # `~name/…` user name's. Without the slash `~name` is a `~` variable.
+    token rak-tilde {
+        '~'
+        [ $<user>=[ <[A..Za..z0..9_.]> <[A..Za..z0..9_.\-]>* '$'? ] <?before '/'>
+        || <?before '/' | \s | <[;|(){}<>]> | $> ]
+    }
 
     token rak-piece {
         | <?['"]> <quote>

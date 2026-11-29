@@ -2100,8 +2100,9 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
 
     # The call for a command; @extra are named arguments a pipeline adds.
     method rak-command-ast($/, $capture, *@extra) {
-        my $name    := ~$<identifier>;
-        my $forced  := $<forced> ?? 1 !! 0;
+        my $name    := $<path> ?? ~$<path> !! $<abs> ?? ~$<abs> !! ~$<identifier>;
+        my $forced  := $<forced> || $<path> || $<abs> ?? 1 !! 0;
+        my $tilde   := $<rak-tilde>;    # inside $<path>, captured at this level
 
         # Expand aliases (rak-plans/features/aliases.md): each alias at most
         # once, the words of a later one going before those of the earlier.
@@ -2184,7 +2185,10 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
         }
         else {
             $ast := rak-call('RAK-RUN-COMMAND',
-              Nodify('StrLiteral').new($name), $capture, |@args, |@redirs, |@extra);
+              nqp::isconcrete($tilde)
+                ?? Nodify('QuotedString').new(segments => [$tilde.ast,
+                     Nodify('StrLiteral').new($*LITERALS.intern-Str(nqp::substr($name, nqp::chars(~$tilde))))])
+                !! Nodify('StrLiteral').new($name), $capture, |@args, |@redirs, |@extra);
         }
         $ast
     }
@@ -2376,6 +2380,7 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
         }
         else {
             my @segments;
+            nqp::push(@segments, $<rak-tilde>.ast) if $<rak-tilde>;
             for @pieces -> $p { nqp::push(@segments, $p.ast) }
             self.attach: $/, Nodify('QuotedString').new(:segments(@segments));
         }
@@ -2447,7 +2452,16 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
         self.attach: $/, Nodify('QuotedString').new(:@segments)
     }
 
+    method rak-tilde($/) {
+        self.attach: $/, rak-call('RAK-TILDE',
+          Nodify('StrLiteral').new($*LITERALS.intern-Str(~($<user> // ''))));
+    }
+
     method redir-naked-filename($/) {
+        return self.attach: $/, Nodify('QuotedString').new(segments => [
+            $<rak-tilde>.ast,
+            Nodify('StrLiteral').new($*LITERALS.intern-Str(~$<rest>))
+        ]) if $<rak-tilde>;
         self.attach: $/, Nodify('QuotedString').new(
             segments => [Nodify('StrLiteral').new($*LITERALS.intern-Str(~$/))]
         )

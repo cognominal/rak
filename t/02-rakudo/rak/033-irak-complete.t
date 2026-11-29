@@ -4,7 +4,7 @@ use Test;
 # cursor, the dotty chain that leads to its subject, the candidates, the
 # YAML previews, and a session where a fake `fzf` makes the choice.
 
-plan 58;
+plan 61;
 
 my $e = REPL::Completions::Engine.new;
 
@@ -244,6 +244,14 @@ SKIP: {
     my %items = $e.path-candidates($p)<items>.map({ .<text> => .<preview> });
     is %items{"{$p}notes.txt"}, "hello\nworld", "a text file's preview is its first lines";
     is %items{"{$p}src/"}, "deep\nx.rak", "a directory's preview is its entries";
+
+    my $user = $e.homes.keys.sort.head;
+    ok texts('~').head eq '~/' && texts('~').grep("~$user/"), '`~` lists `~/` and `~user/`';
+    is-deeply texts("~$user"), ("~$user/",), '`~us` completes a user name' if $user;
+    my $home = $e.homes{$user};
+    my $sub = $home.IO.d && (try $home.IO.dir.map(*.basename).sort.first({ !.starts-with('.') }));
+    if $sub { ok texts("~$user/").grep(*.starts-with("~$user/$sub")), '`~user/` lists that home' }
+    else    { skip 'no readable home', 1 }
 }
 
 my $paths = $root.add('paths-session');

@@ -1164,6 +1164,18 @@ sub RAK-RUN-COMMAND(Str:D $name, $capture is copy, *@args,
     $result
 }
 
+# `~` and `~name/`: a home directory, the user's own or user name's.
+sub RAK-TILDE(Str:D $user) is implementation-detail {
+    return ~$*HOME unless $user;
+    my $entry = (try '/etc/passwd'.IO.lines.first(*.starts-with("$user:"))) // (try {
+        my $p = run 'getent', 'passwd', $user, :out, :err;
+        $p.err.slurp(:close);
+        $p.out.slurp(:close).lines.head
+    });
+    die "~$user: no such user" unless $entry;
+    $entry.split(':')[5]
+}
+
 sub RAK-CD(*@args) is implementation-detail {
     my $old = $*CWD;
     my $dir = !@args          ?? $*HOME
