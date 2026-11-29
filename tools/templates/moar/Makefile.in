@@ -250,6 +250,18 @@ MOAR        = @nfpq(@moar::bindir@/moar@moar::exe@)@
 @backend_prefix@-sometests: @backend_prefix@-all
 	@bpm(HARNESS6_WITH_FUDGE)@ $(TESTFILES)
 
+# rak-pty runs an external command on a pty of its own, for irak's TEM
+# (rak-plans/features/tem.md); irak finds it next to its executable. POSIX
+# only: it needs forkpty.
+@backend_prefix@-all:: rak-pty
+
+rak-pty: @nfp(src/rak-pty/rak-pty.c)@
+	@echo(+++ Compiling	$@)@
+	$(NOECHO) @bpm(CC)@ @bpm(CFLAGS)@ -o $@ @nfp(src/rak-pty/rak-pty.c)@ -lutil
+
+@backend_prefix@-install-main:: rak-pty
+	$(NOECHO)$(CP) rak-pty @nfpq($(DESTDIR)$(PREFIX)/bin/rak-pty)@
+
 @backend_prefix@-install-dirs::
 	$(NOECHO)$(MKPATH) @nfpq($(DESTDIR)$(RAKUDO_HOME)/runtime/dynext)@
 

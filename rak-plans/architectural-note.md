@@ -119,6 +119,11 @@ nqp#882 and MoarVM#2087).
 - **`src/core.c/REPL-TEM.rakumod`** is [TEM](../GLOSSARY.md#tem)'s model: it lays
   out the transcript and the input as screen rows and edits the input. REPL.rakumod
   gives it the terminal.
+- **`src/rak-pty/rak-pty.c`** is a C helper, not Raku: in TEM it runs each
+  external command on a pty of its own, since Raku core can't make one. The build
+  compiles it with the C compiler it already uses for the runner, into `rak-pty`
+  at the repo root, and `make install` puts it in `bin/`. irak looks for it next
+  to its executable. POSIX only: it needs `forkpty`.
 
 ### Tools, docs and packaging
 

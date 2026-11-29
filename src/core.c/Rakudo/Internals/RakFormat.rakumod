@@ -1085,6 +1085,16 @@ my class X::Rak::Command::NotFound is Exception {
     has Str $.name;
     method message() { "$!name: command not found" }
 }
+# irak's TEM runs a command whose output would reach the terminal on a pty
+# of its own, which turns that output into transcript (rak-plans/features/
+# tem.md). REPL sets the runner while TEM is on and clears it after: it
+# takes the command line and the :in and :err handles, '-' when inherited,
+# and returns the command's wait status, or Nil to run it as usual.
+my $RAK-TERMINAL-RUNNER;
+sub RAK-TERMINAL-RUNNER($runner --> Nil) is implementation-detail {
+    $RAK-TERMINAL-RUNNER = $runner
+}
+
 sub RAK-COMMAND-EXISTS(Str:D $name --> Bool:D) {
     my &runnable = { .x && .f };
     return runnable($name.IO) if $name.contains('/');
@@ -1133,6 +1143,22 @@ sub RAK-RUN-COMMAND(Str:D $name, $capture is copy, *@args,
     my %caps = Rakudo::Internals::RakCatalog.caps($name, @args);
     my $text := $feed && $in ~~ Bool
       ?? RAK-PIPE-TEXT($stdin, $name, %caps<reads>) !! Nil;
+    if $RAK-TERMINAL-RUNNER.defined && nqp::istype($out, Str) && $out eq '-'
+      && nqp::not_i(nqp::istype($in, Bool)) {
+        my $status := $RAK-TERMINAL-RUNNER(($name, |@args.map(*.Str)).List, :$in, :$err);
+        with $status {
+            my $proc := Rakudo::Internals::RakProc.new(
+              :exitcode($status +> 8), :signal($status +& 0xFF),
+              :command(($name, |@args.map(*.Str))));
+            $proc.emits = %caps<emits>;
+            RAK-SIGPIPE($stdin) if $feed && nqp::istype($stdin, Rakudo::Internals::RakProc);
+            @RAK-PIPE-PROCS.push($proc) if $feed;
+            .close for @open;
+            $RAK-STATUS = $proc;
+            $RAK-STATUSES = ($proc,);
+            return $proc;
+        }
+    }
     my $proc := Rakudo::Internals::RakProc.new(:$in, :$out, :$err, :merge(?$merge));
     $proc.emits = %caps<emits>;
     $proc.spawn($name, |@args.map(*.Str), :cwd($*CWD));

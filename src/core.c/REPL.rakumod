@@ -630,6 +630,8 @@ do {
         has Str $!tem-prompt = '';
         has $!tem-lock = Lock.new;
         has Bool $!tem-due = False;
+        has Bool $!tem-full = False;    # a full-screen program has the terminal
+        has $!tem-pty;                  # rak-pty, or '' when there is none
         # irak: rak's config and state folders were looked at this session.
         has Bool $!irak-dirs-made;
 
@@ -1895,16 +1897,19 @@ do {
                     $!irak-output = .text => $format if .wrote;
                 }
 
-                # irak shows a non-zero exit status of the last command, dimmed.
+                # irak shows a non-zero exit status of the last command, dimmed:
+                # 128 plus the signal for one a signal killed, as a shell does.
                 my int $command-exit;
                 my Bool $failed = so $exception.DEFINITE
                   || (nqp::istype($output, Failure) && !$output.handled);
                 if irak() {
                     my $status := RAK-STATUS();
-                    if $status.DEFINITE
+                    my $exit := $status.DEFINITE
                       && nqp::not_i(nqp::eqaddr($status, $status-before))
-                      && $status.exitcode {
-                        $command-exit = $status.exitcode;
+                      ?? ($status.exitcode || ($status.signal ?? 128 + $status.signal !! 0))
+                      !! 0;
+                    if $exit {
+                        $command-exit = $exit;
                         # the transcript has the status
                         $!transcript.quiet: -> { say $*OUT.t
                           ?? "\e[2mexit $command-exit\e[0m"
@@ -2030,6 +2035,10 @@ do {
             # output that arrives while a submission runs
             $!transcript.events.tap: { self!tem-later };
             signal(SIGWINCH).tap: { self!tem-resize; self!tem-draw };
+            # external commands run on a pty, into the transcript
+            RAK-TERMINAL-RUNNER(-> @argv, :$in, :$err {
+                self!tem-run(@argv, :$in, :$err)
+            }) if self!tem-pty;
             # `exit` leaves the alternate screen first
             my &exit = &*EXIT;
             PROCESS::<&EXIT> := -> $status { self!tem-stop; exit($status) };
@@ -2060,6 +2069,7 @@ do {
         method !tem-draw(--> Nil) {
             $!tem-lock.protect: {
                 with $!tem -> $tem {
+                    return if $!tem-full;
                     my $frame = $!transcript.protect: { $tem.frame };
                     my $out = "\e[?2026h\e[?25l";
                     for $frame<rows>.kv -> $i, $row {
@@ -2157,12 +2167,83 @@ do {
             $i.defined ?? (put(@items[$i]<text>),) !! ()
         }
 
+        # rak-pty (src/rak-pty/rak-pty.c), built and installed next to
+        # rakudo; False without it, and external commands then write to the
+        # terminal directly.
+        method !tem-pty() {
+            $!tem-pty //= do {
+                my $p = $*EXECUTABLE.parent.add('rak-pty');
+                $p.x ?? ~$p !! ''
+            };
+            $!tem-pty || False
+        }
+
+        # Runs an external command on rak-pty, for RAK-RUN-COMMAND: what it
+        # writes goes into the transcript, and a full-screen program gets the
+        # terminal. :in and :err are '-' or the handles it reads and writes
+        # its errors to. Returns its wait status.
+        method !tem-run(@argv, :$in, :$err) {
+            my $pty := self!tem-pty or return Nil;
+            my $proc := Proc::Async.new($pty,
+              |('-i' if nqp::istype($in, IO::Handle)),
+              |('-e' if nqp::istype($err, IO::Handle)),
+              '--', |@argv);
+            $proc.bind-stdin($in)   if nqp::istype($in, IO::Handle);
+            $proc.bind-stderr($err) if nqp::istype($err, IO::Handle);
+            # Bytes, seen as latin-1 to find the marker and the pty's \r\n
+            # (utf8-c8 text does not always make \r\n one grapheme); the
+            # transcript decodes them.
+            my $marker = "\e]rak-pty;full-screen\a";
+            my $held   = '';        # a split marker or \r\n, for the next chunk
+            my $full   = False;
+            my sub out(Str:D $bytes) {
+                $!transcript.output($bytes.subst("\r\n", "\n", :g).encode('latin-1'))
+                  if $bytes;
+            }
+            $proc.stdout(:bin).tap: -> $chunk {
+                my $text = $held ~ $chunk.decode('latin-1');
+                $held = '';
+                with $text.index($marker) -> $at {
+                    # rak-pty writes nothing more until it has the signal
+                    out($text.substr(0, $at));
+                    $full = True;
+                    $!tem-lock.protect: { $!tem-full = True };
+                    $proc.kill(SIGUSR1);
+                }
+                else {
+                    my $keep = ($marker.chars - 1 ... 1).first({
+                        $text.ends-with($marker.substr(0, $_))
+                    }) // ($text.ends-with("\r") ?? 1 !! 0);
+                    $held = $text.substr($text.chars - $keep);
+                    out($text.substr(0, $text.chars - $keep));
+                }
+            };
+            $proc.stderr(:bin).tap(-> $chunk { out($chunk.decode('latin-1')) })
+              unless nqp::istype($err, IO::Handle);
+            my $done := $proc.start(:cwd($*CWD));
+            my $result := try await $done;
+            out($held);
+            if $full {
+                # back from the program: TEM's screen, with the modes a
+                # full-screen program may have left on turned off
+                $!tem-lock.protect: { $!tem-full = False };
+                out("\e[2m(full screen)\e[0m\n");
+                $!osc133-out.print: "\e[?1049h\e[?1000l\e[?1002l\e[?1003l\e[?1006l"
+                  ~ "\e[?1l\e>\e[?25h\e[0m\e[2J";
+                $!osc133-out.flush;
+                self!tem-draw;
+            }
+            return 127 +< 8 without $result;
+            ($result.exitcode +< 8) +| $result.signal
+        }
+
         # Leave TEM: the terminal's scrollback comes back, and the session
         # is printed into it.
         method !tem-stop(--> Nil) {
             $!tem-lock.protect: {
                 with $!tem -> $tem {
                     $!tem = Nil;
+                    RAK-TERMINAL-RUNNER(Nil);
                     $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
                     $!osc133-out.print: $!transcript.protect: { $tem.plain };
                     $!osc133-out.flush;

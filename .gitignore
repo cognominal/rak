@@ -79,6 +79,7 @@ perl6.rc
 /rakudo
 /rakudo-m
 /rakudo-m.exe
+/rak-pty
 /rakudo-debug-m
 /rakudo-debug-m.bat
 /rakudo-gdb-m
