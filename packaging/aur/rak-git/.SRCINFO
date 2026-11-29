@@ -41,7 +41,6 @@ pkgbase = rak-git
 	source = Terminal-Capabilities-0.0.21.tar.gz::https://360.zef.pm/T/ER/TERMINAL_CAPABILITIES/fe5401936a9ba10ae4af8bfb5eb994023bcad0e6.tar.gz
 	source = Text-MiscUtils-0.0.13.tar.gz::https://360.zef.pm/T/EX/TEXT_MISCUTILS/746e88a35bf0cf644f94d1dd5f93f4d107fe0b0b.tar.gz
 	source = Terminal-LineEditor-0.0.23.tar.gz::https://360.zef.pm/T/ER/TERMINAL_LINEEDITOR/2799b876ac19de9e9005822e0e0512acd48f453f.tar.gz
-	source = rak.sh
 	sha256sums = SKIP
 	sha256sums = SKIP
 	sha256sums = SKIP
@@ -61,6 +60,5 @@ pkgbase = rak-git
 	sha256sums = 5f3c7bcd1c827583dd3df4310e9101394be62365e8c42e8b99f7b56123b7182d
 	sha256sums = 502772adaa8c490d296afa07310eefbd169c00ab091251df3528b01da9bab433
 	sha256sums = bba9f2dd119a8e9f59115ae541455f75ed54e5733eacc81b6301b990c1132dfc
-	sha256sums = SKIP
 
 pkgname = rak-git

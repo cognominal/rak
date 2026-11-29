@@ -6,7 +6,8 @@
 #
 # Usage: rak [-- raku-options] [file.rak] [args...]
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The directory of the script itself: /usr/bin/rak can be a symlink to it.
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 export RAKUDO_RAK_FRONTEND=1
 export RAKU_RAK_MODE=1
 # In the build tree, core modules (NativeCall, Test) are only in lib/; irak's

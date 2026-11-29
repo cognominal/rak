@@ -23,6 +23,8 @@ depends=(glibc zstd fzf)
 makedepends=(perl)
 conflicts=(rak-git)
 options=(!makeflags !lto)
+# rak.sh: the 0.0.2 tarball predates `make install` installing the rak
+# launcher; from the next release, link /usr/bin/rak to it as rak-git does.
 source=("$url/releases/download/v$pkgver/rak-$pkgver.tar.gz"
         rak.sh)
 sha256sums=('0087ebf3478253c5c0a37ba79f55ea307619de396b0453892b1774bf5abf15f6'

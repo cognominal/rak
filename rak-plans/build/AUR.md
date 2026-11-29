@@ -41,8 +41,10 @@ up, the pins move with every merge of Rakudo main. rak is also a fork of rakudo 
 into it), so it can't be a module on top of an existing rakudo.
 
 So the package builds its own MoarVM, nqp and rakudo and installs all three under
-`/usr/lib/rak`. Only `/usr/bin/rak` goes on `PATH`: a three-line launcher that sets
-`RAKUDO_RAK_FRONTEND=1 RAKU_RAK_MODE=1` and runs `/usr/lib/rak/bin/rakudo`. So it
+`/usr/lib/rak`. Only `/usr/bin/rak` goes on `PATH`: a symlink to the `rak` launcher
+that `make install` puts in `/usr/lib/rak/bin`, which sets
+`RAKUDO_RAK_FRONTEND=1 RAKU_RAK_MODE=1` and runs `rakudo-m` beside it. (The `rak`
+package still ships its own `rak.sh`: its 0.0.2 tarball predates that launcher.) So it
 coexists with `rakudo`, `rakudo-bin`, `nqp` and `moarvm` and conflicts with none of them.
 
 ## The line editor is part of the package
@@ -167,7 +169,7 @@ so any module that RakuAST can't parse yet won't load in rak.
 - Check `depends`: MoarVM links `zstd`; nothing else outside glibc is expected, but
   `namcap` will tell.
 - Decide `pkgdesc` and the maintainer line.
-- Regenerate `.SRCINFO` (`makepkg --printsrcinfo > .SRCINFO`) and push the PKGBUILD,
-  the `rak` launcher and `.SRCINFO` to `ssh://aur@aur.archlinux.org/rak-git.git`.
+- Regenerate `.SRCINFO` (`makepkg --printsrcinfo > .SRCINFO`) and push the PKGBUILD
+  and `.SRCINFO` to `ssh://aur@aur.archlinux.org/rak-git.git`.
 - The `rak` package, built from release tarballs, can follow once 0.1 is released
   ([Cutting a release](release.md)).
