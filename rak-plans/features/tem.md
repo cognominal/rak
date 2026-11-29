@@ -56,7 +56,51 @@ then still change after it was shown: its prompt turns red when it failed, and a
 - **A failed prompt.** A failed submission's own prompt turns red. The next prompt stays
   normal: outside TEM it turns red only because the failed one can no longer change.
 - **Folding replaces the pager.** A long output shows folded, as its summary, and a key
-  or a click expands it in place. Another key opens it in `RAK_PAGER`.
+  or a click expands it in place. Another key opens it in `RAK_PAGER`. TEM never opens
+  the pager on its own.
+- **What TEM shows and what it hands back are two settings.** `fold` is the length past
+  which an output folds (12; 0 never folds). `leave` is what the scrollback gets when
+  TEM stops: `full` outputs (the default), `folded` as shown, or `none`.
+- **`^C` interrupts the whole submission.** While a submission runs, TEM keeps the
+  terminal raw and reads `^C`, `^\` and `^Z` itself, wherever the submission is: a
+  command on rak-pty, a builtin, or a pipeline that mixes them. The submission's
+  external commands share a process group that gets the signal. MoarVM cannot stop a
+  running thread, so rak code stops cooperatively: pipeline stages and long builtins
+  check a flag and throw `X::Interrupted`. The submission ends failed, as an
+  [interrupted submission](../../GLOSSARY.md#interrupted-submission). A second `^C`
+  before it ends shows `^C again to quit irak` on the status line; a third exits.
+- **`^\`** sends `SIGQUIT` to the submission's commands and acts as `^C` on rak code;
+  it never dumps irak's core.
+- **`^Z` suspends irak**, as any program a shell runs: TEM leaves its screen cleanly and
+  redraws it after `fg`. Job control inside irak (`jobs`, `fg`, `bg`) is for later.
+- **A running pipeline shows its progress.** While a submission runs, the stages line
+  stays under it and counts, per stage, the lines or values that went through, the
+  running stage highlighted: `── 48211 ──  ── 120 ──  ── 0 ──`.
+- **The irak config file.** Keys and display settings live in
+  `$XDG_CONFIG_HOME/rak/irak.toml`, the [irak config file](../../GLOSSARY.md#irak-config-file),
+  beside the startup file, in tuios's style:
+
+  ```toml
+  fold  = 12
+  leave = 'full'
+  color = true
+
+  [keys.input]
+  transcript = ['alt+k', 'shift+pgup']
+  pager      = ['alt+o']
+
+  [keys.transcript]
+  pager = ['p']
+  ```
+
+  It runs no code, so a broken `init.rak` does not lose it. It is read at startup and
+  when TEM starts; environment variables (`NO_COLOR`, `IRAK_TEM`) override it. rak's
+  TOML reader starts with the subset it needs: tables, strings, integers, booleans and
+  arrays of strings.
+- **Default keys stay clear of multiplexers.** tuios, zellij and wezterm take `Alt-↑`,
+  `Alt-↓`, `Alt-←`, `Alt-→`, `Alt-n` and `Alt-p` for their panes, so TEM's defaults
+  avoid them: `Alt-k` or `Shift-PgUp` enters the transcript, and `Alt-o` opens the
+  pager from the input.
 - **Only the input is editable.** The transcript can be navigated and acted on (expand,
   copy, pull a past submission into the input), but only the current input is edited.
   Editing past submissions in place would break what `$_` and history mean.
@@ -84,9 +128,9 @@ vi-style keys work too.
 
 | Key | Vi | Action |
 |---|---|---|
-| `Alt-↑` `Alt-↓` | `k` `j` | select sub. |
+| `Alt-k` `S-PgUp` | `k` `j` | select sub. |
 | `Tab` `Enter` | `o` | fold/expand |
-| `Alt-p` | `p` | pager |
+| `Alt-o` | `p` | pager |
 | `Alt-y` | `y` | copy |
 | `Alt-Enter` | `i` | to input |
 | `PgUp` `PgDn` | `^b` `^f` | page |
@@ -95,11 +139,12 @@ vi-style keys work too.
 | `Alt-m` | | mouse |
 | `Esc` | `Esc` | back |
 
-- `Alt-↑` and `Alt-↓` select the previous or next submission, which moves the focus to the
-  transcript.
+- `Alt-k` or `Shift-PgUp` selects the last submission, which moves the focus to the
+  transcript; `k` and `j` then select the previous or next one. Until step 6, these
+  keys are `Alt-↑` and `Alt-↓`, which tuios takes.
 - On a selected folded output, `Tab` or `Enter` expands or folds it. In the input, `Tab`
   stays completion.
-- `Alt-p` opens the selected output in the pager; `Alt-y` copies it through OSC 52.
+- `Alt-o` opens the selected output in the pager (`Alt-p` until step 6); `Alt-y` copies it through OSC 52.
 - `Alt-Enter` pulls the selected submission into the input.
 - `PgUp` and `PgDn` scroll the transcript; laptops give them as `Fn-↑` and `Fn-↓`.
 - `Alt-f` hides or shows the [feedback lines](irak-feedback.md); `Alt-m` toggles the mouse.
@@ -184,6 +229,17 @@ On the `irak-tem` branch, in steps that can each be merged:
    the modes that are not the default, and the last exit status, or how long
    the running submission has run. What
    [irak feedback](irak-feedback.md#in-tem) leaves for later is listed there.
+
+6. Signals, settings and keys. Planned, from the decisions above:
+   - a submission's commands in one process group, `^C`, `^\` and `^Z` read by
+     TEM while it runs, and the interrupt flag that rak stages and long builtins
+     check;
+   - the counts on the stages line while a pipeline runs;
+   - the irak config file, with the first piece of rak's TOML reader, and the
+     `fold` and `leave` settings;
+   - the new default keys, `Alt-k`, `Shift-PgUp` and `Alt-o`;
+   - [per-line `s///` and `tr///` stages](../../docs/adr/0010-s-and-tr-stages-run-per-line.md),
+     which belong to pipelines rather than TEM but came out of the same review.
 
 Tests draw TEM on an in-memory screen, send it keys and compare the screen as text;
 tuios smoke tests drive a real pane on top. Escape output is never snapshotted: it

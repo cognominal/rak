@@ -19,11 +19,14 @@ Raku must not.
 [expr line](#expr-line) ·
 [external command](#external-command) ·
 [filesize](#filesize) ·
+[folded output](#folded-output) ·
 [format](#format) ·
 [formatter](#formatter) ·
 [huff](#huff) ·
 [input redirection](#input-redirection) ·
+[interrupted submission](#interrupted-submission) ·
 [irak](#irak) ·
+[irak config file](#irak-config-file) ·
 [irak prompt](#irak-prompt) ·
 [irak submission](#irak-submission) ·
 [irak topic](#irak-topic) ·
@@ -33,6 +36,7 @@ Raku must not.
 [new sigils](#new-sigils) ·
 [output redirection](#output-redirection) ·
 [paging](#paging) ·
+[per-line stage](#per-line-stage) ·
 [pinned topic](#pinned-topic) ·
 [pipe](#pipe) ·
 [pipeline](#pipeline) ·
@@ -113,6 +117,12 @@ submission: their aliases, routines and settings. It lives in the user's rak con
 directory, which follows the XDG conventions on every platform.
 _Avoid_: rc file, profile, user builtins, dotfile.
 
+<a id="irak-config-file"></a>**irak config file**:
+The user's declarative settings for the irak prompt, beside the startup file in the rak
+config directory: key bindings and TEM's display settings. Unlike the startup file, it
+runs no code, so a broken startup file does not lose it.
+_Avoid_: rc file, keymap file.
+
 <a id="exit-status"></a>**exit status**:
 How an external command ended: its exit code, or the signal that killed it. `$?` holds
 the last one in the current routine; a rak routine run as a command leaves it
@@ -161,6 +171,17 @@ _Avoid_: token line.
 <a id="status-line"></a>**status line**:
 In TEM, the bottom line of the screen, which shows the irak session's state, never
 anything about the submission being edited.
+
+<a id="folded-output"></a>**folded output**:
+In TEM, an output longer than the fold limit, shown as its first lines and a count of
+the rest until it is expanded in place. Leaving TEM gives the scrollback the outputs
+whole or folded, as the user chose.
+_Avoid_: collapsed output, truncated output.
+
+<a id="interrupted-submission"></a>**interrupted submission**:
+An irak submission stopped by `^C` while it ran: its external commands get the signal,
+and its rak code stops at the next point where it checks. It ends as failed.
+_Avoid_: cancelled submission, killed submission.
 
 <a id="irak-topic"></a>**irak topic**:
 At the start of an irak submission, `$_` holds the value of the previous submission, so a
@@ -308,6 +329,12 @@ a rak routine, method or block, which reads and writes values without starting a
 process. A stage that emits several values produces a lazy `Seq`, or a `Supply` when the
 stream is asynchronous.
 _Avoid_: filter, step, command (for a rak stage).
+
+<a id="per-line-stage"></a>**per-line stage**:
+A pipeline stage that is a bare `s///` or `tr///`: unlike every other stage, it runs
+once per line or value of its input, with `$_` set to it, and outputs `$_` changed, as
+`sed` does.
+_Avoid_: map stage, sed stage.
 
 <a id="pipe"></a>**pipe**:
 The operator joining two pipeline stages, spelled `|` in shell syntax. In plain

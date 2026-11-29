@@ -54,7 +54,10 @@ A pipeline also works inside parentheses, where its value is used:
 
 A [stage](../../GLOSSARY.md#pipeline-stage) receives the whole upstream value, as with
 Raku's `==>`, not one value at a time as in jq. Per-value work is explicit, through
-`map` or `.[]`.
+`map` or `.[]`. A bare `s///` or `tr///` stage is the one exception, a
+[per-line stage](../../GLOSSARY.md#per-line-stage) (planned): it runs once per line or
+value, sed-style, and outputs `$_` changed
+([ADR 0010](../../docs/adr/0010-s-and-tr-stages-run-per-line.md)).
 
 | Stage              | How the input is passed in                      |
 |--------------------|-------------------------------------------------|
@@ -71,6 +74,7 @@ Raku's `==>`, not one value at a time as in jq. Per-value work is explicit, thro
 | `to-jsonl`         | idem, as JSON Lines                             |
 | `to-text`          | a command's raw text; a value's `Str`           |
 | `.`                | shows the input as JSON ([formatter](formatter.md)) |
+| `s///` `tr///`     | per line: `$_ = line`, outputs `$_` (planned)   |
 
 - `name` alone is a stage too: `ls | get name | say` is `say(input)`.
 - `->meth` may be followed by another stage: `echo a b | ->words | ->elems`.
