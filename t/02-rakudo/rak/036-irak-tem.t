@@ -82,7 +82,7 @@ subtest 'scrolling' => {
 subtest 'editing' => {
     my @history = 'old one', 'old two';
     my $tem = REPL::TEM.new(:transcript(REPL::Transcript.new), :@history,
-      :complete(-> $line, $pos { ("{$line}ay", "{$line}ort") }));
+      :complete(-> $line, $pos { (("{$line}ay", $pos + 2), ("{$line}ort", $pos + 3)) }));
     $tem.begin(:prompt('> '));
     keys $tem, 'f', 'o', 'o', "Alt-\r", 'b', 'a', 'r';
     is $tem.buffer, "foo\nbar", 'Alt-Enter adds a line';
@@ -124,7 +124,7 @@ subtest 'a session in TEM' => {
     my $keys = 'sleep 4; printf \'say "hi"\r\'; sleep 1; printf \'1 + 2\r\'; sleep 1; '
       ~ 'printf \'for 1..2 {\r\'; sleep 1; printf \'say $_ }\r\'; sleep 1.5; '
       ~ 'printf \'\004\'; sleep 1';
-    my $p = run 'sh', '-c', "($keys) | script -qec '$rak' /dev/null", :out, :err,
+    my $p = run 'sh', '-c', "($keys) | timeout 60 script -qec '$rak' /dev/null", :out, :err,
       :env(%*ENV, IRAK_TEM => 1, RAK_PAGER => '',
                   RAKUDO_IRAK_TRANSCRIPT => ~$json);
     my $screen = $p.out.slurp(:close);

@@ -2012,9 +2012,7 @@ do {
               :value-text(-> Mu $value, $format, $width {
                   self!tem-value-text($value, $format, $width)
               }),
-              :complete(-> $line, $pos {
-                  eager self.?completions-for-line($line, $pos) // ()
-              }));
+              :complete(-> $line, $pos { self!tem-complete($line, $pos) }));
             self!tem-resize;
             $!osc133-out.print: "\e[?1049h";
             # output that arrives while a submission runs
@@ -2110,14 +2108,41 @@ do {
 
         # Show $text in the pager, off TEM's screen.
         method !tem-page(Str:D $text --> Nil) {
+            # the summary irak prints after paging is not wanted here
+            self!tem-hand-over({ IrakPage.page($text, Nil, REPL::TEM::Collect.new) })
+              if IrakPage.command;
+        }
+
+        # Runs &code with the terminal handed over: the normal screen, in
+        # cooked mode. The key supply outlives raw mode, so no key is lost.
+        method !tem-hand-over(&code) {
             my $in := $!tem-in;
             $in.leave-raw-mode(:!nl);
             $!osc133-out.print: "\e[?1049l";
-            # the summary irak prints after paging is not wanted here
-            IrakPage.page($text, Nil, REPL::TEM::Collect.new)
-              if IrakPage.command;
-            $!osc133-out.print: "\e[?1049h";
-            $in.enter-raw-mode;
+            $!osc133-out.flush;
+            LEAVE {
+                $!osc133-out.print: "\e[?1049h";
+                $in.enter-raw-mode;
+            }
+            code()
+        }
+
+        # TEM's Tab: irak's own completion (irak-tab). Several candidates
+        # go to fzf through a hand-over; without fzf, Tab cycles through
+        # them.
+        method !tem-complete(Str:D $line, Int:D $pos) {
+            with self.irak-recall($line) { return (($_, .chars),) }
+            my $c = (try self.irak-completion($line, $pos)) or return ();
+            my @items = $c<items>.List or return ();
+            my sub put(Str() $text) {
+                ($line.substr(0, $c<from>) ~ $text ~ $line.substr($c<to>),
+                 $c<from> + $text.chars)
+            }
+            return (put(@items[0]<text>),) if @items == 1;
+            $!fzf //= run(<sh -c>, 'command -v fzf', :out, :err).out.slurp(:close).trim;
+            return @items.map({ put(.<text>) }).List unless $!fzf;
+            my $i = self!tem-hand-over: { try self.irak-fzf($c) };
+            $i.defined ?? (put(@items[$i]<text>),) !! ()
         }
 
         # Leave TEM: the terminal's scrollback comes back, and the session

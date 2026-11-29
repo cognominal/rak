@@ -17,7 +17,8 @@ class REPL::TEM {
     has $.transcript is required;
     # The text of a value, laid out for a width: value, format, width.
     has &.value-text = -> Mu $value, $format, $width { $value.gist };
-    # Whole-line completions of a line: line, cursor.
+    # Tab: line, cursor -> the completed lines, each a (line, cursor)
+    # List. One replaces the line; Tab cycles through several.
     has &.complete;
     # Past submissions, oldest first; the REPL adds to it.
     has $.history = [];
@@ -272,13 +273,13 @@ class REPL::TEM {
     method !complete(--> Nil) {
         unless @!cands {
             return unless &!complete;
-            @!cands = (&!complete(@!buf[$!row], $!col) // ()).grep(*.defined).map(~*);
+            @!cands = (&!complete(@!buf[$!row], $!col) // ()).grep(*.defined);
             $!cand  = -1;
             return unless @!cands;
         }
         $!cand = ($!cand + 1) % @!cands;
-        @!buf[$!row] = @!cands[$!cand];
-        $!col = @!buf[$!row].chars;
+        (@!buf[$!row], $!col) = @!cands[$!cand][0], @!cands[$!cand][1];
+        @!cands = () if @!cands == 1;
     }
 
     # The submissions on screen: the open one is in the input while it is
