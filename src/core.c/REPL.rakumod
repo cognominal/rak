@@ -640,11 +640,15 @@ do {
         has $!tem;
         has $!tem-in;
         has $!tem-keys;                 # decoded keys, kept between reads
+        has Bool $!tem-noecho = False;  # the terminal's echo is off
         has Str $!tem-prompt = '';
         has $!tem-lock = Lock.new;
         has Bool $!tem-due = False;
         has Bool $!tem-full = False;    # a full-screen program has the terminal
         has $!tem-pty;                  # rak-pty, or '' when there is none
+        has Int $!tem-from = 0;         # the first submission TEM drew
+        has $!tem-err;                  # $*ERR and the OSC 133 setting
+        has Bool $!tem-osc133;          #   from before TEM
         # irak: rak's config and state folders were looked at this session.
         has Bool $!irak-dirs-made;
 
@@ -1607,13 +1611,8 @@ do {
             $*OUT = irak()
               ?? REPL::Transcript::Tee.new(:out($!osc133-out), :$!transcript)
               !! $!osc133-out;
-            # irak: TEM draws the transcript itself, so what is printed
-            # goes only into it.
-            if irak() && self!tem-start {
-                $*OUT.out = Nil;
-                $*ERR = REPL::Transcript::Tee.new(:out(Nil), :$!transcript);
-                $!osc133 = False;
-            }
+            # irak: TEM, when IRAK_TEM asks for it; `tem` turns it on later
+            self!tem-start if irak() && %*ENV<IRAK_TEM>;
 
             REPL: loop {
                 # Why doesn't the catch-default in repl-eval catch all?
@@ -1681,6 +1680,29 @@ do {
                     self!osc133-output;
                     say "irak: topic { $!irak-pinned ?? 'pinned' !! 'unpinned' }";
                     self!osc133-done(0);
+                    $prompt = self.interactive_prompt($previous-evals.elems);
+                    next;
+                }
+
+                # irak: `tem` alone turns TEM on or off (see
+                # rak-plans/features/tem.md); the transcript gives it the
+                # session so far.
+                if irak() && $code eq '' && $newcode ~~ /^ \s* 'tem' \s* $/ {
+                    self!osc133-output;
+                    if $!tem {
+                        say "irak: TEM off";
+                        self!osc133-done(0);
+                        self!tem-stop;
+                    }
+                    elsif self!tem-can-start {
+                        say "irak: TEM on";
+                        self!osc133-done(0);
+                        self!tem-start;
+                    }
+                    else {
+                        say "irak: TEM needs a terminal and Terminal::LineEditor";
+                        self!osc133-done(1);
+                    }
                     $prompt = self.interactive_prompt($previous-evals.elems);
                     next;
                 }
@@ -2028,34 +2050,58 @@ do {
         # Start TEM when IRAK_TEM asks for it and the line editor gives raw
         # input; False otherwise.
         method !tem-start(--> Bool:D) {
-            return False unless %*ENV<IRAK_TEM> && $*IN.t && $!osc133-out.t;
-            my $in := self.?irak-raw-input;
-            return False without $in;
+            return False unless self!tem-can-start;
+            my $in := self.irak-raw-input;
             $!tem-in := $in;
-            # One tap for the session: keys typed ahead stay queued while
-            # a submission runs, where a react per read would drop them.
-            $!tem-keys = Channel.new;
-            $in.decoded.tap: { $!tem-keys.send: $_ };
-            $!tem = REPL::TEM.new(
-              :$!transcript,
-              :history(self.?irak-history // []),
-              :value-text(-> Mu $value, $format, $width {
-                  self!tem-value-text($value, $format, $width)
-              }),
-              :complete(-> $line, $pos { self!tem-complete($line, $pos) }));
+            # Once a session. One tap for the keys: keys typed ahead stay
+            # queued while a submission runs, where a react per read would
+            # drop them; outside TEM, they are the line editor's.
+            unless $!tem-keys.defined {
+                $!tem-keys = Channel.new;
+                $in.decoded.tap: { $!tem-keys.send: $_ if $!tem };
+                # output that arrives while a submission runs
+                $!transcript.events.tap: { self!tem-later };
+                signal(SIGWINCH).tap: { self!tem-resize; self!tem-draw };
+                # `exit` leaves the alternate screen first
+                my &exit = &*EXIT;
+                PROCESS::<&EXIT> := -> $status { self!tem-stop; exit($status) };
+            }
+            # what TEM stops prints into the scrollback: the submissions
+            # from now on, the earlier ones being there already
+            $!tem-from = ($!transcript.entries.tail andthen .index + 1) // 0;
+            $!tem-lock.protect: {
+                $!tem = REPL::TEM.new(
+                  :$!transcript,
+                  :history(self.?irak-history // []),
+                  :value-text(-> Mu $value, $format, $width {
+                      self!tem-value-text($value, $format, $width)
+                  }),
+                  :complete(-> $line, $pos { self!tem-complete($line, $pos) }),
+                  # atuin gets the terminal as fzf does
+                  :search(-> $query {
+                      self!tem-hand-over({ try self.irak-atuin-search($query) })
+                  }));
+            }
             self!tem-resize;
             $!osc133-out.print: "\e[?1049h";
-            # output that arrives while a submission runs
-            $!transcript.events.tap: { self!tem-later };
-            signal(SIGWINCH).tap: { self!tem-resize; self!tem-draw };
+            $!osc133-out.flush;
             # external commands run on a pty, into the transcript
             RAK-TERMINAL-RUNNER(-> @argv, :$in, :$err, Mu :$text {
                 self!tem-run(@argv, :$in, :$err, :$text)
             }) if self!tem-pty;
-            # `exit` leaves the alternate screen first
-            my &exit = &*EXIT;
-            PROCESS::<&EXIT> := -> $status { self!tem-stop; exit($status) };
+            # TEM draws the transcript itself, so what is printed goes only
+            # into it
+            $!tem-err    = $*ERR;
+            $!tem-osc133 = $!osc133;
+            $*OUT.out = Nil if nqp::istype($*OUT, REPL::Transcript::Tee);
+            $*ERR = REPL::Transcript::Tee.new(:out(Nil), :$!transcript);
+            $!osc133 = False;
             True
+        }
+
+        # TEM needs a terminal and the line editor's raw input.
+        method !tem-can-start(--> Bool:D) {
+            so $*IN.t && $!osc133-out.t && self.?irak-raw-input.defined
         }
 
         method !tem-resize(--> Nil) {
@@ -2118,7 +2164,7 @@ do {
                 $!tem.begin(:prompt($!tem-prompt), :$pending);
             }
             $in.enter-raw-mode;
-            LEAVE $in.leave-raw-mode(:!nl);
+            LEAVE { $in.leave-raw-mode(:!nl); self!tem-echo(False) }
             self!tem-draw;
             my $result;
             loop {
@@ -2270,6 +2316,20 @@ do {
             ($result.exitcode +< 8) +| $result.signal
         }
 
+        # While a submission runs, the terminal's echo is off: keys typed
+        # ahead would be drawn over TEM's screen until its next redraw. They
+        # wait in the terminal for the next prompt. The line editor saves
+        # the terminal's mode as it enters raw mode, so echo stays off until
+        # TEM stops; rak code reading the terminal sees no echo either.
+        method !tem-echo(Bool:D $on --> Nil) {
+            return if $on == !$!tem-noecho;
+            $!tem-noecho = !$on;
+            with try open('/dev/tty') -> $tty {
+                try run 'stty', ($on ?? 'echo' !! '-echo'), :in($tty), :out, :err;
+                $tty.close;
+            }
+        }
+
         # Leave TEM: the terminal's scrollback comes back, and the session
         # is printed into it.
         method !tem-stop(--> Nil) {
@@ -2277,11 +2337,16 @@ do {
                 with $!tem -> $tem {
                     $!tem = Nil;
                     RAK-TERMINAL-RUNNER(Nil);
+                    self!tem-echo(True);
                     $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
-                    $!osc133-out.print: $!transcript.protect: { $tem.plain };
+                    $!osc133-out.print: $!transcript.protect: {
+                        $tem.plain(:from($!tem-from))
+                    };
                     $!osc133-out.flush;
                     $*OUT.out = $!osc133-out
                       if nqp::istype($*OUT, REPL::Transcript::Tee);
+                    $*ERR    = $!tem-err with $!tem-err;
+                    $!osc133 = $!tem-osc133 // $!osc133;
                 }
             }
         }

@@ -10,8 +10,21 @@
 # itself, else `Ctrl-M`, `Backspace`, `CursorUp`, `Alt-CursorUp`, `Alt-\r`
 # (Alt-Enter), `PageUp`, …
 #
-# Widths count characters, as RakTable does: a wide character is drawn as
-# one column too narrow.
+# Widths are terminal columns: an East Asian wide or fullwidth character, or
+# an emoji, takes two; a lone combining mark or format character, none.
+# RakTable still counts characters.
+
+# The columns a grapheme takes on a terminal.
+my %REPL-TEM-WIDTH;
+my sub tem-width(Str:D $g --> Int:D) {
+    %REPL-TEM-WIDTH{$g} //= do {
+        my $o = $g.ord;
+        uniprop($o, 'General_Category') eq 'Mn' | 'Me' | 'Cf' ?? 0
+          !! uniprop($o, 'East_Asian_Width') eq 'W' | 'F'
+             || $g.ords.first(0xFE0F) ?? 2
+          !! 1
+    }
+}
 
 class REPL::TEM {
     has $.transcript is required;
@@ -20,6 +33,8 @@ class REPL::TEM {
     # Tab: line, cursor -> the completed lines, each a (line, cursor)
     # List. One replaces the line; Tab cycles through several.
     has &.complete;
+    # Ctrl-R: the input -> the history entry chosen, or Nil.
+    has &.search;
     # Past submissions, oldest first; the REPL adds to it.
     has $.history = [];
     has Int $.rows is rw = 24;
@@ -176,6 +191,11 @@ class REPL::TEM {
                 $!col = $kept.chars;
             }
             when 'Ctrl-I' { self!complete }
+            when 'Ctrl-R' {
+                if &!search {
+                    with &!search(self.buffer) { self!set-buffer($_) }
+                }
+            }
             default {
                 self!insert($k) if self!printable($k);
             }
@@ -189,8 +209,10 @@ class REPL::TEM {
 
     method !insert(Str:D $s --> Nil) {
         my $line = @!buf[$!row];
-        @!buf[$!row] = $line.substr(0, $!col) ~ $s ~ $line.substr($!col);
-        $!col += $s.chars;
+        # a combining mark joins the character before it
+        my $before = $line.substr(0, $!col) ~ $s;
+        @!buf[$!row] = $before ~ $line.substr($!col);
+        $!col = $before.chars;
     }
 
     method !newline(--> Nil) {
@@ -388,6 +410,11 @@ class REPL::TEM {
         @lines.List
     }
 
+    # The columns a row takes: its SGR codes take none.
+    method !width(Str:D $row --> Int:D) {
+        $row.subst(/ \e '[' <[0..9;:]>* 'm' /, '', :g).comb.map(&tem-width).sum
+    }
+
     # A line cut into rows of the width. SGR codes take no room and carry
     # over to the next row; other escapes are dropped, a tab goes to the
     # next multiple of 8, and a carriage return leaves what follows it.
@@ -415,13 +442,15 @@ class REPL::TEM {
                  !! $t.ord < 32 || $t.ord == 127 ?? ''
                  !! $t;
             for $c.comb -> $ch {
-                if $n == $w {
+                my $cw = tem-width($ch);
+                # a wide character that does not fit starts the next row
+                if $n + $cw > $w && $n {
                     @rows.push: $row ~ ($sgr ?? "\e[0m" !! '');
                     $row = $sgr;
                     $n   = 0;
                 }
                 $row ~= $ch;
-                ++$n;
+                $n += $cw;
             }
         }
         @rows.push: $row ~ ($sgr ?? "\e[0m" !! '');
@@ -440,14 +469,19 @@ class REPL::TEM {
         }
         my $cursor;
         if $!editing {
-            my $indent = $!prompt.chars;
+            my $indent = self!width($!prompt);
             for @!buf.kv -> $i, $line {
                 my $lead = $i ?? ' ' x $indent !! $!prompt;
                 if $i == $!row {
-                    my $at = $indent + $!col;
-                    my $w  = $!cols max 1;
-                    # at the end of a full row the cursor starts the next
-                    $cursor = (@rows.elems + $at div $w, $at % $w);
+                    # where the text before the cursor ends, wrapped; at the
+                    # end of a full row, or before a wide character that does
+                    # not fit, the cursor starts the next row
+                    my @pre  = self!wrap($lead ~ $line.substr(0, $!col));
+                    my $at   = self!width(@pre.tail);
+                    my $next = $line.substr($!col, 1);
+                    $cursor = $at + ($next ?? tem-width($next) !! 1) > ($!cols max 1) && $at
+                      ?? (@rows.elems + @pre.elems, 0)
+                      !! (@rows.elems + @pre.elems - 1, $at);
                 }
                 @rows.append: self!wrap($lead ~ $line);
                 @rows.push: '' if $i == $!row && $cursor[0] >= @rows.elems;
@@ -467,7 +501,14 @@ class REPL::TEM {
         my $top  = max(0, $total - $h - $!scroll);
         my @view = @rows[$top ..^ min($total, $top + $h)];
         @view.push: '' while @view < $h;
-        $cursor = $cursor && $top <= $cursor[0] < $top + $h
+        # scrolled up: the bottom row says how much is below, as less does
+        my $below = $total - ($top + $h);
+        my $shown = $h;
+        if $below > 0 && $h > 1 {
+            @view[*-1] = "\e[7m ↓ $below more {$below == 1 ?? 'row' !! 'rows'} \e[0m";
+            --$shown;
+        }
+        $cursor = $cursor && $top <= $cursor[0] < $top + $shown
           ?? ($cursor[0] - $top, $cursor[1]) !! Nil;
         Map.new: (rows => @view.List, cursor => $cursor)
     }
@@ -480,8 +521,10 @@ class REPL::TEM {
 
     # The transcript as irak would have printed it: unfolded and not
     # wrapped, for the scrollback when TEM ends.
-    method plain(--> Str:D) {
-        $!transcript.entries.map({ self!lines($_, :plain).map(* ~ "\n").join }).join
+    # :from leaves out the submissions before that index.
+    method plain(Int :$from = 0 --> Str:D) {
+        $!transcript.entries.grep(*.index >= $from)
+          .map({ self!lines($_, :plain).map(* ~ "\n").join }).join
     }
 }
 

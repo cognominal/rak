@@ -4,7 +4,7 @@ use Test;
 # input on a screen of rows, which these tests compare as text, and a real
 # session in TEM leaves its plain copy in the scrollback.
 
-plan 7;
+plan 9;
 
 sub transcript() {
     my $t = REPL::Transcript.new;
@@ -72,7 +72,8 @@ subtest 'scrolling' => {
     $tem.begin(:prompt('[1] > '));
     is $tem.text.lines.tail, '[1] >', 'the input is at the bottom';
     keys $tem, 'PageUp';
-    is $tem.text.lines.tail, 'line 3', 'PageUp';
+    is $tem.text.lines[*-2], 'line 2', 'PageUp';
+    is $tem.text.lines.tail, ' ↓ 4 more rows', 'the bottom row says what is below';
     keys $tem, 'PageDown';
     is $tem.text.lines.tail, '[1] >', 'PageDown';
     keys $tem, 'Alt-CursorUp', 'k', 'k';
@@ -117,6 +118,25 @@ subtest 'continuing an incomplete submission' => {
     ok $tem.take-cancelled, 'and says so';
 }
 
+subtest 'wide characters take two columns' => {
+    my $t = REPL::Transcript.new;
+    $t.start(:prompt('> '), :source('k')); $t.output("日本語です\n"); $t.finish(0);
+    my $tem = REPL::TEM.new(:transcript($t), :rows(6), :cols(7));
+    $tem.begin(:prompt('> '));
+    is $tem.frame<rows>[1], '日本語', 'a row holds as many as fit';
+    is $tem.frame<rows>[2], 'です', 'the rest wraps';
+    keys $tem, '日', '本';
+    is-deeply $tem.frame<cursor>, (3, 6), 'the cursor counts columns';
+    keys $tem, '語';
+    is-deeply $tem.frame<cursor>, (4, 2), 'one that does not fit wraps whole';
+    keys $tem, 'CursorLeft';
+    is-deeply $tem.frame<cursor>, (4, 0), 'before a wide one that does not fit';
+    keys $tem, 'e', "\x[301]";
+    is $tem.buffer, "日本é語", 'a combining mark joins its letter';
+    is-deeply $tem.cursor, (0, 3), 'the cursor stays after it';
+    is-deeply $tem.frame<cursor>, (4, 0), 'which takes no column';
+}
+
 subtest 'a session in TEM' => {
     my $rak = $*PROGRAM.absolute.IO.parent(4).add('rak');
     my $json = $*TMPDIR.add("irak-tem-{$*PID}.json");
@@ -145,4 +165,31 @@ subtest 'a session in TEM' => {
     my @entries = Rakudo::Internals::JSON.from-json($json.slurp);
     is @entries.elems, 3, 'three submissions';
     is @entries[2]<source>, "for 1..2 \{\nsay \$_ }", 'the continued one whole';
+}
+
+subtest '`tem` turns TEM on and off' => {
+    my $rak = $*PROGRAM.absolute.IO.parent(4).add('rak');
+    my $json = $*TMPDIR.add("irak-tem-on-{$*PID}.json");
+    LEAVE try $json.unlink;
+    # outside TEM, a first Enter shows the feedback and a second one submits
+    my $keys = 'sleep 4; ' ~ ("say 'before'" => 2, 'tem' => 2, "say 'inside'" => 1,
+                              'tem' => 1, "say 'after'" => 2)
+      .map({ "printf '\%s" ~ '\\r' x .value ~ "' \"{.key}\"; sleep 2; " }).join
+      ~ "printf '\\004'; sleep 1";
+    my %env = %*ENV, RAK_PAGER => '', RAKUDO_IRAK_TRANSCRIPT => ~$json;
+    %env<IRAK_TEM>:delete;
+    my $p = run 'sh', '-c', "($keys) | timeout 60 script -qec '$rak' /dev/null", :out, :err, :%env;
+    my $screen = $p.out.slurp(:close);
+    $p.err.slurp(:close);
+    my @parts = $screen.split(/ "\e[?1049" <[hl]> /);
+    is @parts.elems, 3, 'TEM took the alternate screen once, and left it';
+    my sub plain($s) { $s.subst(/ \e '[' <[0..9;?]>* <[a..zA..Z\x20]> /, '', :g).subst("\r", '', :g) }
+    like plain(@parts[0]), / 'before' .* 'irak: TEM on' /, 'turned on';
+    my $copy = plain @parts[2];
+    like $copy, / ^ .*? "say 'inside'" \n 'inside' \n .* 'irak: TEM off' .* 'after' /,
+      'its submissions go into the scrollback when it stops';
+    nok $copy.contains('before'), 'not those that were already there';
+    my @entries = Rakudo::Internals::JSON.from-json($json.slurp);
+    is @entries.map(*<output>).join, "before\nirak: TEM on\ninside\nirak: TEM off\nafter\n",
+      'the transcript has the whole session';
 }

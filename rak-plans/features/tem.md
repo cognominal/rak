@@ -128,14 +128,20 @@ On the `irak-tem` branch, in steps that can each be merged:
    submits it; Alt-Enter adds a line. Tab is irak's own completion (paths,
    selectors, methods, `!n`): several candidates go to fzf, which gets the terminal
    as the pager does, and Tab cycles through them where fzf is missing. Leaving TEM
-   prints a plain copy of the transcript. Not done yet:
-   - the `tem` builtin;
-   - Ctrl-R and the atuin hand-over;
-   - a scroll indicator;
-   - typed-ahead keys are echoed onto the screen while a submission runs, until
-     the next redraw;
-   - external commands drew over TEM's screen: step 3 now runs them on a pty;
-   - widths count characters, so a wide character is one column too narrow.
+   prints a plain copy of the transcript: the submissions made in TEM, since the
+   earlier ones are in the scrollback already. Also done:
+   - the `tem` builtin, alone on a line, turns TEM on or off mid-session;
+   - Ctrl-R runs atuin's search, which gets the terminal as fzf does;
+   - when the transcript is scrolled up, the bottom row says how many rows are
+     below;
+   - while a rak submission runs, the terminal's echo is off, so keys typed
+     ahead no longer land on TEM's screen; rak code that reads the terminal then
+     sees no echo either;
+   - widths are terminal columns: a wide character (East Asian wide, emoji)
+     takes two, a combining mark none, and one that does not fit at the end of
+     a row wraps whole.
+
+   Ctrl-R and the echo have no automatic test.
 3. pty capture, and the hand-over to full-screen programs.
    Done: `rak-pty` (`src/rak-pty/rak-pty.c`), a small C helper built next to
    `rakudo-m` and installed in `bin/`, runs the command on a pty of its own with
