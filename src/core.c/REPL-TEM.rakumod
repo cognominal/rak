@@ -8,7 +8,9 @@
 #
 # Keys come as Terminal::LineEditor names them: a printable character as
 # itself, else `Ctrl-M`, `Backspace`, `CursorUp`, `Alt-CursorUp`, `Alt-\r`
-# (Alt-Enter), `PageUp`, …
+# (Alt-Enter), `PageUp`, … The mouse comes as `click` (a screen row) and
+# `wheel`; `mouse` says whether the terminal should report it, which Alt-m
+# toggles.
 #
 # Widths are terminal columns: an East Asian wide or fullwidth character, or
 # an emoji, takes two; a lone combining mark or format character, none.
@@ -57,6 +59,9 @@ class REPL::TEM {
     has Int  $!cand;
     has Bool $!cancelled = False;
     has Str  $!page;             # an output to show in the pager
+    has Str  $!copy;             # an output to copy (OSC 52)
+    has Bool $.mouse = True;     # the terminal reports the mouse
+    has      @!row-index;        # the submission on each screen row, or Nil
 
     # the transcript
     has      $.selected;         # the selected submission's index, or Nil
@@ -105,6 +110,29 @@ class REPL::TEM {
         $p
     }
 
+    # The text that a key asked to copy, once.
+    method take-copy() {
+        my $c = $!copy;
+        $!copy = Str;
+        $c
+    }
+
+    # A click on a screen row: it selects the submission there, and on the
+    # selected one, folds or expands it. On the input, the focus goes back
+    # there.
+    method click(Int:D $row --> Nil) {
+        my $i = @!row-index[$row];
+        if !$i.defined           { self!to-input if $!focus eq 'transcript' }
+        elsif $!selected.defined && $i == $!selected { self!toggle }
+        else {
+            $!selected = $i;
+            $!focus    = 'transcript';
+        }
+    }
+
+    # The wheel: $d notches, up when negative.
+    method wheel(Int:D $d --> Nil) { self!scroll-by(-3 * $d) }
+
     method add-history(Str:D $entry --> Nil) {
         $!history.push: $entry
           if $entry ~~ /\S/ && !($!history && $!history[*-1] eq $entry);
@@ -119,6 +147,8 @@ class REPL::TEM {
             when 'Alt-CursorDown' { self!select(+1); return Nil }
             when 'PageUp'         { self!scroll-by(+($!rows - 1)); return Nil }
             when 'PageDown'       { self!scroll-by(-($!rows - 1)); return Nil }
+            when 'Alt-y'          { self!copy-selected; return Nil }
+            when 'Alt-m'          { $!mouse = !$!mouse; return Nil }
         }
         $!focus eq 'transcript' ?? self!transcript-key($k) !! self!input-key($k)
     }
@@ -130,6 +160,7 @@ class REPL::TEM {
             when 'o' | 'Ctrl-I' | 'Ctrl-M' | 'Ctrl-J' { self!toggle }
             when 'i' | "Alt-\r" | "Alt-\n" { self!pull }
             when 'p' | 'Alt-p'            { self!page-selected }
+            when 'y'                      { self!copy-selected }
             when 'Ctrl-B'                 { self!scroll-by(+($!rows - 1)) }
             when 'Ctrl-F'                 { self!scroll-by(-($!rows - 1)) }
             when 'Ctrl-U'                 { self!scroll-by(+($!rows div 2)) }
@@ -362,6 +393,15 @@ class REPL::TEM {
         }
     }
 
+    # The selected output, or with none selected the last one, without its
+    # SGR codes.
+    method !copy-selected(--> Nil) {
+        my $e = $!selected.defined ?? self!entry($!selected) !! self!shown.tail;
+        with $e {
+            $!copy = self!body($_).join("\n").subst(/ \e '[' <[0..9;:]>* 'm' /, '', :g) ~ "\n";
+        }
+    }
+
     method !scroll-by(Int:D $n --> Nil) {
         $!scroll = max(0, $!scroll + $n);   # the frame caps it
         $!reveal = False;
@@ -461,11 +501,13 @@ class REPL::TEM {
     # and column, or Nil when it is off the screen or nothing is edited.
     method frame(--> Map:D) {
         my @rows;
+        my @index;
         my $sel-row;
         for self!shown -> $e {
             $sel-row = @rows.elems
               if $!selected.defined && $e.index == $!selected;
             @rows.append: self!wrap($_) for self!lines($e);
+            @index.push: $e.index while @index < @rows;
         }
         my $cursor;
         if $!editing {
@@ -501,11 +543,13 @@ class REPL::TEM {
         my $top  = max(0, $total - $h - $!scroll);
         my @view = @rows[$top ..^ min($total, $top + $h)];
         @view.push: '' while @view < $h;
+        @!row-index = @index[$top ..^ ($top + $h)];
         # scrolled up: the bottom row says how much is below, as less does
         my $below = $total - ($top + $h);
         my $shown = $h;
         if $below > 0 && $h > 1 {
             @view[*-1] = "\e[7m ↓ $below more {$below == 1 ?? 'row' !! 'rows'} \e[0m";
+            @!row-index[*-1] = Nil;
             --$shown;
         }
         $cursor = $cursor && $top <= $cursor[0] < $top + $shown

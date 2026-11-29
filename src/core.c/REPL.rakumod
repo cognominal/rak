@@ -2164,12 +2164,33 @@ do {
                 $!tem.begin(:prompt($!tem-prompt), :$pending);
             }
             $in.enter-raw-mode;
-            LEAVE { $in.leave-raw-mode(:!nl); self!tem-echo(False) }
+            # the mouse only while editing: during a submission, its reports
+            # would reach the command or the rak code reading the terminal
+            self!tem-mouse($!tem.mouse);
+            LEAVE {
+                self!tem-mouse(False);
+                $in.leave-raw-mode(:!nl);
+                self!tem-echo(False);
+            }
             self!tem-draw;
             my $result;
             loop {
                 my $event := $!tem-keys.receive;
                 last unless $event.defined;     # input ended
+                # a mouse report: Terminal::LineEditor's MouseTrackingEvent
+                if $event.^can('button') {
+                    if $event.pressed && !$event.motion {
+                        $!tem-lock.protect: {
+                            given $event.button {
+                                when 1 { $!tem.click($event.y - 1) }
+                                when 4 { $!tem.wheel(-1) }
+                                when 5 { $!tem.wheel(+1) }
+                            }
+                        }
+                    }
+                    self!tem-draw;
+                    next;
+                }
                 my $key = $in.decode-keyname($event)
                   // ($event ~~ Str ?? $event !! Str);
                 with $key {
@@ -2177,6 +2198,10 @@ do {
                     with $!tem.take-page -> $text {
                         self!tem-page($text);
                     }
+                    with $!tem.take-copy -> $text {
+                        self!tem-copy($text);
+                    }
+                    self!tem-mouse($!tem.mouse);
                     if $r ~~ Str:D      { $result = $r; last }
                     elsif $r === False { last }
                 }
@@ -2185,6 +2210,34 @@ do {
             # what the submission prints shows below it at once
             self!tem-draw;
             $result
+        }
+
+        # Mouse reporting on or off: clicks and the wheel (1000), in SGR
+        # encoding (1006). Off, the terminal selects text itself.
+        has Bool $!tem-mouse-on = False;
+        method !tem-mouse(Bool:D $on --> Nil) {
+            return if $on == $!tem-mouse-on;
+            $!tem-mouse-on = $on;
+            $!osc133-out.print: $on ?? "\e[?1000h\e[?1006h" !! "\e[?1006l\e[?1000l";
+            $!osc133-out.flush;
+        }
+
+        # Copies $text to the clipboard through the terminal: OSC 52, which
+        # works over ssh, with no clipboard tool. A terminal may refuse it.
+        method !tem-copy(Str:D $text --> Nil) {
+            $!osc133-out.print: "\e]52;c;{base64($text.encode)}\a";
+            $!osc133-out.flush;
+        }
+        my sub base64(Blob:D $b --> Str:D) {
+            my constant @c = |('A'..'Z'), |('a'..'z'), |('0'..'9'), '+', '/';
+            my $out = '';
+            for $b.list.rotor(3, :partial) -> @t {
+                my $n = (@t[0] +< 16) +| ((@t[1] // 0) +< 8) +| (@t[2] // 0);
+                $out ~= @c[($n +> 18) +& 63] ~ @c[($n +> 12) +& 63]
+                  ~ (@t > 1 ?? @c[($n +> 6) +& 63] !! '=')
+                  ~ (@t > 2 ?? @c[$n +& 63] !! '=');
+            }
+            $out
         }
 
         # Show $text in the pager, off TEM's screen.
@@ -2198,12 +2251,15 @@ do {
         # cooked mode. The key supply outlives raw mode, so no key is lost.
         method !tem-hand-over(&code) {
             my $in := $!tem-in;
+            my $mouse = $!tem-mouse-on;
+            self!tem-mouse(False);
             $in.leave-raw-mode(:!nl);
             $!osc133-out.print: "\e[?1049l";
             $!osc133-out.flush;
             LEAVE {
                 $!osc133-out.print: "\e[?1049h";
                 $in.enter-raw-mode;
+                self!tem-mouse($mouse);
             }
             code()
         }
@@ -2337,6 +2393,7 @@ do {
                 with $!tem -> $tem {
                     $!tem = Nil;
                     RAK-TERMINAL-RUNNER(Nil);
+                    self!tem-mouse(False);
                     self!tem-echo(True);
                     $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
                     $!osc133-out.print: $!transcript.protect: {

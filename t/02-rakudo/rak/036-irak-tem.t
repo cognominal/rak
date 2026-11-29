@@ -4,7 +4,7 @@ use Test;
 # input on a screen of rows, which these tests compare as text, and a real
 # session in TEM leaves its plain copy in the scrollback.
 
-plan 9;
+plan 10;
 
 sub transcript() {
     my $t = REPL::Transcript.new;
@@ -135,6 +135,36 @@ subtest 'wide characters take two columns' => {
     is $tem.buffer, "日本é語", 'a combining mark joins its letter';
     is-deeply $tem.cursor, (0, 3), 'the cursor stays after it';
     is-deeply $tem.frame<cursor>, (4, 0), 'which takes no column';
+}
+
+subtest 'the mouse, and copying' => {
+    my $tem = REPL::TEM.new(:transcript(transcript), :rows(20), :cols(30));
+    $tem.begin(:prompt('[1] > '));
+    $tem.frame;
+    $tem.click(2);
+    is $tem.selected, 1, 'a click selects the submission on its row';
+    is $tem.focus, 'transcript', 'and moves the focus';
+    $tem.click(6);
+    is $tem.selected, 2, 'any of its rows';
+    $tem.frame;
+    $tem.click(7);
+    like $tem.text, / ^ '[0] > lines' \n 'line 1' \n .* 'line 18' \n ' ↓ 12 more rows' $ /,
+      'a click on the selected one expands it, from its top';
+    $tem.click(19);
+    is $tem.focus, 'input', 'a click on the input goes back to it';
+    $tem.wheel(-1);
+    is $tem.text.lines.tail, ' ↓ 3 more rows', 'the wheel scrolls up';
+    $tem.wheel(+1);
+    is $tem.text.lines.tail, '[1] >', 'and down';
+
+    keys $tem, 'Alt-y';
+    is $tem.take-copy, (1..30).map({ "line $_\n" }).join, 'Alt-y copies the last output';
+    nok $tem.take-copy.defined, 'once';
+    keys $tem, 'Alt-CursorUp', 'k', 'y';
+    is $tem.take-copy, "Died\n", 'y, the selected one, without its colors';
+    ok $tem.mouse, 'the mouse is on';
+    keys $tem, 'Alt-m';
+    nok $tem.mouse, 'Alt-m turns it off';
 }
 
 subtest 'a session in TEM' => {

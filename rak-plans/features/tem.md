@@ -123,9 +123,8 @@ On the `irak-tem` branch, in steps that can each be merged:
    gives it the alternate screen, raw keys from Terminal::LineEditor, and whole
    frames drawn with synchronized output. While a submission runs, `$*OUT` and
    `$*ERR` go only into the transcript, which redraws at most every 30 ms. The keys
-   of the table above work except `Alt-y`, `Alt-f` and `Alt-m`, which are steps 4
-   and 5. An incomplete submission stays in the input as one multi-line edit. Enter
-   submits it; Alt-Enter adds a line. Tab is irak's own completion (paths,
+   of the table above work except `Alt-f`, which is step 5. An incomplete
+   submission stays in the input as one multi-line edit. Enter submits it; Alt-Enter adds a line. Tab is irak's own completion (paths,
    selectors, methods, `!n`): several candidates go to fzf, which gets the terminal
    as the pager does, and Tab cycles through them where fzf is missing. Leaving TEM
    prints a plain copy of the transcript: the submissions made in TEM, since the
@@ -163,6 +162,16 @@ On the `irak-tem` branch, in steps that can each be merged:
    `make install` copies rak-pty into the prefix's `bin/`, where an installed
    `rakudo` finds it beside itself, and the `rak` launcher with it.
 4. Mouse and OSC 52.
+   Done. While the input is edited, the terminal reports the mouse (`?1000`, in
+   SGR encoding `?1006`): a click selects the submission on its row, a click on
+   the selected one folds or expands it, a click on the input goes back to it,
+   and the wheel scrolls three rows a notch. `Alt-m` turns the mouse off, to
+   select text with the terminal. Reporting stops while a submission runs, so
+   that its reports reach neither the command nor rak code reading the
+   terminal: the wheel does not scroll then. `Alt-y`, or `y` with the focus on
+   the transcript, copies the selected output without its colors, or the last
+   one when none is selected, through OSC 52. tuios passes OSC 52 only from the
+   focused pane (`osc52_write = 'focused'`).
 5. The stages line and the expr line ([irak feedback](irak-feedback.md)).
 
 Tests draw TEM on an in-memory screen, send it keys and compare the screen as text;
