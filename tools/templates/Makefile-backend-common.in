@@ -155,6 +155,17 @@
 	$(NOECHO)$(PERL5) @shquot(@script(rak-line-editor.pl)@)@ @nfpq(tools/build/rak-line-editor-dists)@ @nfpq(@base_dir@/gen/rak-dists)@
 	$(NOECHO)@nfpq($(BASE_DIR)/@bpm(RUNNER)@)@ @bpm(RUNNER_OPTS)@ @shquot(@script(install-rak-line-editor.raku)@)@ @nfpq(tools/build/rak-line-editor-dists)@ @nfpq(@base_dir@/gen/rak-dists)@ @nfpq(@base_dir@/gen/build_rakudo_home/vendor)@ @nfpq(@bpm(RAK_LINE_EDITOR)@)@
 
+# irak's first start would precompile its line editor, some 12 seconds after
+# each build, since the compiler id changes with the sources. Precompile it
+# now, through ./rak for the rak frontend's id. Phony: when nothing changed
+# it takes a fraction of a second, and a stamp could miss a new id.
+@backend_prefix@-all:: @backend_prefix@-rak-precomp
+
+@backend_prefix@-rak-precomp: @bpm(RAK_LINE_EDITOR)@ @bsm(RAKUDO)@ @bpm(RUNNER)@@for_specs( @bsm(SETTING_@ucspec@)@)@
+	$(NOECHO)@nfpq(@base_dir@/rak)@ @shquot(@script(rak-precomp.raku)@)@
+
+.PHONY: @backend_prefix@-rak-precomp
+
 @backend_prefix@-test: @backend_prefix@-coretest
 
 @backend_prefix@-test5: @backend_prefix@-coretest5

@@ -171,6 +171,13 @@ Notes on the table:
 - All six are pure Raku. Terminal-API reaches termios through NativeCall, so rak
   mode must be able to compile core's `NativeCall`. This is also why `./rak` puts
   `lib/` on `RAKULIB`.
+- They are installed without precompiling, and are precompiled on first use. Each
+  build changes the compiler id, which includes a digest of the sources, so this
+  would cost the first irak start after a build some 12 seconds. The
+  `m-rak-precomp` target, run on every `make`, does it at build time instead:
+  `./rak tools/build/rak-precomp.raku` loads them into `lib/.precomp`. When
+  nothing changed it takes a fraction of a second. An installed rak still pays the
+  cost once per install or upgrade, in `~/.raku`.
 
 Optional modules, loaded only when present:
 
