@@ -158,8 +158,10 @@ On the `irak-tem` branch, in steps that can each be merged:
    transcript notes "(full screen)". Not done yet:
    - a full-screen program is recognised only by its switch to the alternate
      screen, not from a list of names;
-   - Windows has no rak-pty: commands write to the terminal as before;
-   - `make install` copying rak-pty has not been tried.
+   - Windows has no rak-pty: commands write to the terminal as before.
+
+   `make install` copies rak-pty into the prefix's `bin/`, where an installed
+   `rakudo` finds it beside itself, and the `rak` launcher with it.
 4. Mouse and OSC 52.
 5. The stages line and the expr line ([irak feedback](irak-feedback.md)).
 

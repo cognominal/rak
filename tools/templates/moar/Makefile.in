@@ -252,7 +252,7 @@ MOAR        = @nfpq(@moar::bindir@/moar@moar::exe@)@
 
 # rak-pty runs an external command on a pty of its own, for irak's TEM
 # (rak-plans/features/tem.md); irak finds it next to its executable. POSIX
-# only: it needs forkpty.
+# only: it needs openpty and login_tty.
 @backend_prefix@-all:: rak-pty
 
 rak-pty: @nfp(src/rak-pty/rak-pty.c)@
@@ -261,6 +261,11 @@ rak-pty: @nfp(src/rak-pty/rak-pty.c)@
 
 @backend_prefix@-install-main:: rak-pty
 	$(NOECHO)$(CP) rak-pty @nfpq($(DESTDIR)$(PREFIX)/bin/rak-pty)@
+
+# rak, the launcher: the rak frontend on the installed rakudo-m
+@backend_prefix@-install-main::
+	$(NOECHO)$(CP) rak @nfpq($(DESTDIR)$(PREFIX)/bin/rak)@
+	$(NOECHO)$(CHMOD) 755 @nfpq($(DESTDIR)$(PREFIX)/bin/rak)@
 
 @backend_prefix@-install-dirs::
 	$(NOECHO)$(MKPATH) @nfpq($(DESTDIR)$(RAKUDO_HOME)/runtime/dynext)@
