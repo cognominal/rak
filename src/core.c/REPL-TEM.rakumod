@@ -12,6 +12,18 @@
 # `wheel`; `mouse` says whether the terminal should report it, which Alt-m
 # toggles.
 #
+# Below the input, the feedback lines (rak-plans/features/irak-feedback.md):
+# the stages line, a field under each pipeline stage of the cursor's line,
+# and the expr line, about the token under the cursor. In color, a field is
+# a dim rule in its syntax's color (blue shell, green plain), its label set
+# in it. &.feedback computes
+# them; Alt-f hides them, and they need 12 rows.
+#
+# The bottom row is the status line, never hidden: the working directory and
+# its git branch, &.status gives them; then the next submission's number,
+# the modes that are not the default, and the last exit status, or how long
+# the running submission has run.
+#
 # Widths are terminal columns: an East Asian wide or fullwidth character, or
 # an emoji, takes two; a lone combining mark or format character, none.
 # RakTable still counts characters.
@@ -37,6 +49,16 @@ class REPL::TEM {
     has &.complete;
     # Ctrl-R: the input -> the history entry chosen, or Nil.
     has &.search;
+    # The feedback lines: input, cursor offset -> a Map of stages (Maps of
+    # from, to, syntax, in, out) and expr (a Str).
+    has &.feedback;
+    has Bool $.show-feedback = True;
+    # The status line: -> a Map of cwd and branch (Nil outside git).
+    has &.status;
+    # without color, the stages line marks shell syntax ‾ and plain _
+    has Bool $.color = !%*ENV<NO_COLOR>;
+    has      $!feedback-key;
+    has      $!feedback-cache;
     # Past submissions, oldest first; the REPL adds to it.
     has $.history = [];
     has Int $.rows is rw = 24;
@@ -149,6 +171,7 @@ class REPL::TEM {
             when 'PageDown'       { self!scroll-by(-($!rows - 1)); return Nil }
             when 'Alt-y'          { self!copy-selected; return Nil }
             when 'Alt-m'          { $!mouse = !$!mouse; return Nil }
+            when 'Alt-f'          { $!show-feedback = !$!show-feedback; return Nil }
         }
         $!focus eq 'transcript' ?? self!transcript-key($k) !! self!input-key($k)
     }
@@ -497,6 +520,114 @@ class REPL::TEM {
         @rows.List
     }
 
+    # The stages line and the expr line, for the cursor's line, whose text
+    # starts at column $indent.
+    method !feedback-rows(Int:D $indent --> List:D) {
+        my $buffer = self.buffer;
+        my $start  = @!buf[^$!row].map(*.chars + 1).sum;
+        my $key    = "$buffer\0{$start + $!col}";
+        unless $!feedback-key.defined && $!feedback-key eq $key {
+            $!feedback-cache = (try &!feedback($buffer, $start + $!col))
+              // Map.new: (:stages(()), :expr(''));
+            $!feedback-key = $key;
+        }
+        my %f    = $!feedback-cache;
+        my $line = @!buf[$!row];
+        my $end  = $start + $line.chars;
+        my $cols = $!cols max 1;
+        # each field: [from column, to column, stage]
+        my @fields = %f<stages>.grep({ .<to> > $start && .<from> < $end }).map({
+            my $a = (.<from> max $start) - $start;
+            my $b = (.<to> min $end) - $start;
+            [ $indent + self!width($line.substr(0, $a)),
+              $indent + self!width($line.substr(0, $b)), $_ ]
+        });
+        # a field also takes the half of each pipe gap next to it
+        for 1 ..^ @fields -> $i {
+            my $half = (@fields[$i][0] - @fields[$i - 1][1] - 1) div 2;
+            if $half > 0 {
+                @fields[$i - 1][1] += $half;
+                @fields[$i][0]     -= $half;
+            }
+        }
+        my $row = '';
+        my $at  = 0;
+        for @fields -> [$from is copy, $to is copy, %st] {
+            $to = $to min $cols;
+            next if $from >= $to;
+            my $w = $to - $from;
+            my ($in, $out) = %st<in>, %st<out>;
+            my $label = (
+              ($in ?? "$in → $out" !! "→ $out"),
+              ($in ?? "$in $out" !! $out),
+              ($in ?? "{$in.substr(0, 1)} {$out.substr(0, 1)}" !! $out.substr(0, 1)),
+              '',
+            ).first(*.chars <= $w);
+            # in color, a thin rule in the syntax's color, the label set in it
+            my $fill  = $!color ?? '─' !! (%st<syntax> eq 'shell' ?? '‾' !! '_');
+            $label = " $label " if $!color && $label && $label.chars + 4 <= $w;
+            my $left  = ($w - $label.chars) div 2;
+            my $field = $fill x $left ~ $label ~ $fill x ($w - $left - $label.chars);
+            $row ~= ' ' x ($from - $at);
+            $row ~= $!color
+              ?? (%st<syntax> eq 'shell' ?? "\e[2;34m" !! "\e[2;32m") ~ $field ~ "\e[0m"
+              !! $field;
+            $at = $to;
+        }
+        my $expr = %f<expr> // '';
+        $expr = $expr.substr(0, $cols - 1) ~ '…' if $expr.chars > $cols;
+        ($row, $!color && $expr ?? "\e[2m$expr\e[0m" !! $expr)
+    }
+
+    # The status line: the directory and branch on the left, the session on
+    # the right. When it does not fit, the branch goes first, then the
+    # modes, then the number; then the directory is cut from the left.
+    method !status-row(--> Str:D) {
+        my %s    = (try &!status()) // Map.new;
+        my $home = ~$*HOME;
+        my $cwd  = ~(%s<cwd> // '');
+        $cwd = '~' ~ $cwd.substr($home.chars)
+          if $home && ($cwd eq $home || $cwd.starts-with($home ~ '/'));
+        my $branch = %s<branch> // '';
+        my $current = $!transcript.current;
+        my $prompt  = !$!editing && $current ?? $current.prompt !! $!prompt;
+        my $number  = $prompt ~~ /^ \s* ('[' \d+ ']') / ?? ~$0 !! '';
+        my @modes;
+        @modes.push: 'mouse off'    unless $!mouse;
+        @modes.push: 'feedback off' unless $!show-feedback;
+        my ($state, $bad);
+        if !$!editing && $current {
+            $state = "running {(now - $current.started).Int}s";
+        }
+        elsif $!transcript.entries.reverse.first(*.finished) -> $last {
+            $state = "exit {$last.status}";
+            $bad   = so $last.status;
+        }
+        my $cols = $!cols max 1;
+        my sub right() { ($number, |@modes, $state).grep(*.so).join(' · ') }
+        my sub left()  { $branch ?? "$cwd  $branch" !! $cwd }
+        for { $branch = '' }, { @modes = () }, { $number = '' } -> &drop {
+            last if left().chars + right().chars + 2 <= $cols;
+            drop;
+        }
+        my $room = $cols - right().chars - 2;
+        $cwd = $room > 1 ?? '…' ~ $cwd.substr(* - ($room - 1)) !! ''
+          if $cwd.chars > $room;
+        my $l = left();
+        my $r = right();
+        my $n   = ($cols - $l.chars - $r.chars) max 1;
+        return ($l ~ ' ' x $n ~ $r).substr(0, $cols) unless $!color;
+        # dim, with a rule across the gap; color only where it tells
+        # something: the branch, a failure, a submission still running
+        my $gap = $n >= 3 ?? ' ' ~ '─' x ($n - 2) ~ ' ' !! ' ' x $n;
+        my $lc  = $branch ?? "$cwd  \e[35m$branch\e[39m" !! $cwd;
+        my $rc  = !$state ?? $r
+          !! $r.subst($state, $bad ?? "\e[22;31m$state\e[0m"
+                            !! $state.starts-with('running') ?? "\e[33m$state\e[39m"
+                            !! $state);
+        "\e[2m$lc$gap$rc\e[0m"
+    }
+
     # The screen: `rows`, $.rows of them, and `cursor`, the cursor's row
     # and column, or Nil when it is off the screen or nothing is edited.
     method frame(--> Map:D) {
@@ -528,10 +659,12 @@ class REPL::TEM {
                 @rows.append: self!wrap($lead ~ $line);
                 @rows.push: '' if $i == $!row && $cursor[0] >= @rows.elems;
             }
+            @rows.append: self!feedback-rows($indent)
+              if &!feedback && $!show-feedback && $!rows >= 12 && $!focus eq 'input';
         }
 
         my $total = @rows.elems;
-        my $h     = $!rows max 1;
+        my $h     = &!status && $!rows > 1 ?? $!rows - 1 !! $!rows max 1;
         my $max   = max(0, $total - $h);
         if $!reveal && $sel-row.defined {
             my $top = $total - $h - $!scroll;
@@ -554,6 +687,10 @@ class REPL::TEM {
         }
         $cursor = $cursor && $top <= $cursor[0] < $top + $shown
           ?? ($cursor[0] - $top, $cursor[1]) !! Nil;
+        if &!status && $!rows > 1 {
+            @view.push: self!status-row;
+            @!row-index.push: Nil;
+        }
         Map.new: (rows => @view.List, cursor => $cursor)
     }
 

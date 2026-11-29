@@ -1,6 +1,6 @@
 # Irak dynamic feedback
 
-Status: TBD, NEEDSPEC.
+Status: first cut in TEM (see [In TEM](#in-tem)); the rest TBD, NEEDSPEC.
 
 This is linked to [TEM](./tem.md).
 
@@ -15,6 +15,43 @@ the [expr line](../../GLOSSARY.md#expr-line), and a
 external command /usr/bin/cat
 ~/git/rak                                              exit 0
 ```
+
+## In TEM
+
+The stages line, the expr line and the status line work in [TEM](tem.md)
+(its step 5). `irak-tem-feedback` in `src/core.c/REPL.rakumod` computes the
+first two, and `REPL::TEM` draws all three.
+
+- **Stages.** A field for each stage of each statement of the parse. A
+  statement that is no pipeline is one stage. An external command reads and
+  outputs `bytes`, and a rak stage after one reads `lines`. `from-x` reads `x`
+  and `to-x` outputs it, `.` outputs `json`, `ls` outputs `table`, a load and a
+  plain first stage read nothing (the field starts with `→`), and everything
+  else is `values` in and `?` out.
+- **What does not parse.** The parse gives no partial tree, so the fields come
+  from cutting the input at its spaced pipes, outside quotes and brackets,
+  with `?` for what they read and output. A piece is in shell syntax when its
+  first word is a command.
+- **The expr line** says what the token under the cursor is: a builtin, an
+  alias and its text, a routine (`(core)` for the setting's), an external
+  command and its path, a command not found, an argument, a naked string, a
+  variable and the type of its value, an undeclared variable, a keyword, or a
+  path and whether it is a file or a directory. With no token there, it shows
+  the parse error, with `⚠`, once the cursor is at or past where the parse
+  stopped.
+- **Never running anything.** An input in which `BEGIN`, `CHECK`, `use`,
+  `need`, `require`, `constant`, `macro` or `EVAL` appears as a word is not
+  parsed at all, even in a string, and the expr line says so. The decision
+  below allows `use` of a module already loaded; that is not done.
+- **Width.** Each field is centred under its stage and takes half of each
+  pipe gap. Its label shrinks from `in → out` to `in out`, to initials, then
+  to the bare bar. The bar is a dim rule, `── yaml → values ──`, colored as
+  its text, not its background: blue for shell syntax, green for plain. With
+  `NO_COLOR`, it is `‾` for shell syntax and `_` for plain. A long input line that wraps
+  gets fields only on its first row.
+
+Not done: the unhuffed spelling, `table` beyond `ls`, and a routine's origin
+(startup file or session).
 
 ## Decisions
 
@@ -71,6 +108,25 @@ spelling: how the expression under the cursor reads without rak's short forms. T
 
 ## status line
 
-It shows session state only (the working directory, the last exit status, …), never
-anything about the token under the cursor: that is the expr line's job. Its content is
-TBD, for its own design session.
+It shows session state only, never anything about the token under the cursor: that is
+the expr line's job. It takes the bottom row of the TEM screen and is never hidden, not
+by `Alt-f` and not on a short screen.
+
+```
+~/git/rak  irak-tem ──────────── [5] · mouse off · exit 1
+```
+
+- **Left:** the working directory, with `~` for home, and its git branch. The branch is
+  read from `.git/HEAD` (or the HEAD a worktree's `.git` file points to), without
+  running git, at most every second. A detached HEAD shows its short hash.
+- **Right:** the next submission's number; the modes that are not the default
+  (`mouse off`, `feedback off`); then the last exit status, red when it is not 0. While a
+  submission runs, `running 3s` takes the status's place and counts the seconds: TEM
+  redraws once a second for it.
+- **When it does not fit,** the branch goes first, then the modes, then the number;
+  then the directory is cut from the left (`…rak`).
+- **Discreet:** dim text on the terminal's background, and a dim rule
+  (`──────`) across the gap between left and right, so it reads as chrome. Color
+  only where it tells something: the branch in magenta, `running` in yellow,
+  and a failed status in red, not dimmed. With `NO_COLOR`, plain, and the gap
+  is blank.

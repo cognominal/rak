@@ -1106,6 +1106,7 @@ do {
             my Mu $match := Nil;
             my Bool $incomplete = False;
             my int $prefix;
+            my $error;           # why it does not parse, unless incomplete
 
             # `my` goes before the first occurrence of an undeclared variable,
             # wherever it can stand. Whether it can is found by trying: the
@@ -1148,6 +1149,7 @@ do {
                     next;
                 }
                 $incomplete = $!multi-line-enabled && wants-more-input($result, $code);
+                $error = $result unless $incomplete;
                 last;
             }
 
@@ -1171,7 +1173,242 @@ do {
               }).List),
               :$incomplete,
               :parsed(so nqp::isconcrete($match)),
+              :stages(nqp::isconcrete($match)
+                ?? self!irak-stages($match, $prefix)
+                !! irak-text-stages($text)),
+              :error($error.defined ?? irak-error($error, $prefix) !! Nil),
             )
+        }
+
+        # The parse error as a line, and where in the text it is (or Nil).
+        sub irak-error($e, int $prefix --> Map:D) {
+            my $x = $e ~~ X::Comp::Group ?? ($e.sorrows.head // $e.panic // $e) !! $e;
+            my $message = (try $x.message) // ~$x;
+            $message = $message.subst(/^ '===SORRY!===' \N* \n /, '').lines.head // '';
+            my $pos = try $x.pos;
+            Map.new: (:$message, :pos($pos.defined ?? (($pos - $prefix) max 0) !! Nil))
+        }
+
+        # irak feedback, the stages line (rak-plans/features/irak-feedback.md):
+        # the pipeline stages of each statement of the parse, as Maps of from,
+        # to (offsets in the text), syntax (shell or plain), in and out
+        # (bytes, lines, values, a format, table or ?; in is '' for a stage
+        # that reads nothing). A statement that is no pipeline is one stage.
+        method !irak-stages(Mu $root, int $prefix --> List:D) {
+            my @stages;
+            my %seen;
+            my sub stage(Mu $node, Str:D $key, Bool:D $first) {
+                my @children = irak-match-children($node);
+                my $text = $node.Str.trim-trailing;
+                my ($syntax, $in, $out) = 'plain', ($first ?? '' !! 'values'), '?';
+                if $key eq 'load' {
+                    ($syntax, $in, $out) = 'shell', '', 'values';
+                }
+                elsif $key eq 'rak-command' {
+                    ($syntax, $in, $out) = 'shell', |self!irak-command-io($text.words.head // '', $first);
+                }
+                elsif $key eq 'rak-stage' {
+                    with @children.first(*.key eq 'rak-command') {
+                        return stage(.value, 'rak-command', $first);
+                    }
+                    if $text ~~ /^ 'from-' (\w+) / {
+                        ($syntax, $in, $out) = 'shell', ~$0, 'values';
+                    }
+                    elsif $text ~~ /^ 'to-' (\w+) / {
+                        ($syntax, $in, $out) = 'shell', 'values', ~$0 eq 'text' ?? 'lines' !! ~$0;
+                    }
+                    elsif $text eq '.' {
+                        ($syntax, $in, $out) = 'shell', 'values', 'json';
+                    }
+                }
+                @stages.push: Map.new: (:from($node.from - $prefix), :to($node.from - $prefix + $text.chars),
+                  :$syntax, :$in, :$out);
+            }
+            my sub walk(Mu $node, Str:D $key) {
+                return if %seen{nqp::objectid($node)}++;
+                my @children = irak-match-children($node);
+                if $key eq 'rak-pipeline' {
+                    my $first = True;
+                    for @children.grep(*.key eq 'load' | 'rak-command' | 'first' | 'rak-stage')
+                                 .sort(*.value.from) {
+                        stage(.value, .key, $first);
+                        $first = False;
+                    }
+                    return;
+                }
+                if $key eq 'statement' {
+                    my $start = $node.from + ($node.Str ~~ /^ \s* /).chars;
+                    with @children.first({ .key eq 'rak-command' && .value.from == $start }) {
+                        stage(.value, 'rak-command', True);
+                        return;
+                    }
+                    unless @children.first(*.key eq 'rak-pipeline') {
+                        # a plain statement; its blocks are not stages
+                        stage($node, 'statement', True) if $node.Str.trim;
+                        return;
+                    }
+                }
+                walk(.value, .key) for @children;
+            }
+            walk($root, '');
+            # where an external command meets a rak stage, bytes become lines
+            for 1 ..^ @stages -> $i {
+                if @stages[$i - 1]<out> eq 'bytes' && @stages[$i]<in> eq 'values' {
+                    @stages[$i] = Map.new: (|@stages[$i], :in<lines>);
+                }
+            }
+            @stages.grep(*<from> >= 0).sort(*<from>).List
+        }
+
+        # What a command stage named $word reads and outputs: an external
+        # command bytes, a rak one values.
+        method !irak-command-io(Str:D $word, Bool:D $first --> List:D) {
+            my $kind = self.irak-command-kind($word)<kind>;
+            $kind eq 'external'
+              ?? (($first ?? '' !! 'bytes'), 'bytes')
+              !! (($first ?? '' !! 'values'), $word eq 'ls' ?? 'table' !! '?')
+        }
+
+        # When the submission does not parse: its stages as its spaced pipes
+        # cut them, outside quotes and brackets, each in plain syntax unless
+        # it starts with a command.
+        sub irak-text-stages(Str:D $text --> List:D) {
+            my @stages;
+            my int $start = 0;
+            my int $depth = 0;
+            my $quote = '';
+            my int $i = 0;
+            my int $n = $text.chars;
+            my sub close-stage(int $to) {
+                my $piece = $text.substr($start, $to - $start);
+                my $lead  = ($piece ~~ /^ \s* /).chars;
+                my $body  = $piece.trim;
+                if $body {
+                    my $word = ($body ~~ /^ '^'? (<[\w\-./~]>+) /) ?? ~$0 !! '';
+                    my $shell = $body.starts-with('^') || $word && irak-is-command($word);
+                    @stages.push: Map.new: (:from($start + $lead), :to($start + $lead + $body.chars),
+                      :syntax($shell ?? 'shell' !! 'plain'), :in(@stages ?? '?' !! ''), :out<?>);
+                }
+            }
+            while $i < $n {
+                my $c = $text.substr($i, 1);
+                if $quote { $quote = '' if $c eq $quote }
+                elsif $c eq "'" | '"' { $quote = $c }
+                elsif $c eq '(' | '[' | '{' { $depth++ }
+                elsif $c eq ')' | ']' | '}' { $depth-- if $depth }
+                elsif $depth == 0 && $c eq ';' | "\n" {
+                    close-stage($i); $start = $i + 1;
+                }
+                elsif $depth == 0 && $c eq '|' && $i && $text.substr($i - 1, 1) ~~ /\s/ {
+                    my $len = $text.substr($i + 1, 1) eq '-' ?? 2 !! 1;
+                    if $i + $len >= $n || $text.substr($i + $len, 1) ~~ /\s/ {
+                        close-stage($i); $start = $i + $len; $i += $len - 1;
+                    }
+                }
+                $i++;
+            }
+            close-stage($n);
+            @stages.List
+        }
+
+        # What a word in command position names: kind (alias, routine,
+        # builtin, external or unknown) and what it resolves to.
+        method irak-command-kind(Str:D $word --> Map:D) {
+            if $word.starts-with('^') {
+                my $path = irak-which($word.substr(1));
+                return Map.new: (:kind($path ?? 'external' !! 'unknown'), :what($path // $word.substr(1)));
+            }
+            with self!irak-lexical("RAK-ALIAS $word") {
+                return Map.new: (:kind<alias>, :what(.Str.split("\0").head));
+            }
+            return Map.new: (:kind<builtin>, :what($word))
+              if $word eq any(<ls cd type>) || (CORE::{"&RAK-BUILTIN-$word"}:exists);
+            return Map.new: (:kind<routine>, :what($word))
+              if self!irak-lexical("&$word").defined;
+            my $path = irak-which($word);
+            Map.new: (:kind($path ?? 'external' !! 'unknown'), :what($path // $word))
+        }
+
+        # The value of the lexical $name the session sees, or Nil.
+        method !irak-lexical(Str:D $name) {
+            my $ctx := $!save_ctx;
+            until nqp::isnull($ctx) || nqp::not_i(nqp::isconcrete($ctx)) {
+                my $pad := nqp::ctxlexpad($ctx);
+                return nqp::atkey($pad, $name) if nqp::existskey($pad, $name);
+                $ctx := nqp::ctxouterskipthunks($ctx);
+            }
+            CORE::{$name}:exists ?? CORE::{$name} !! Nil
+        }
+
+        # The first executable called $name on $PATH, or Nil.
+        sub irak-which(Str:D $name) {
+            return ($name.IO.e && !$name.IO.d ?? $name.IO.absolute !! Nil) if $name.contains('/');
+            my $found = (%*ENV<PATH> // '').split(':').map({ ($_ || '.').IO.add($name) })
+              .first({ .e && !.d });
+            $found ?? $found.absolute !! Nil
+        }
+
+        # irak feedback, the expr line: what the token at $pos of the
+        # feedback %f is, and what it resolves to; the parse error once the
+        # cursor is at or past it; '' otherwise.
+        method irak-expr(%f, Int:D $pos --> Str:D) {
+            my $text = %f<text>;
+            my $span = %f<spans>.first({ .<from> <= $pos < .<to> })
+                    // %f<spans>.first({ .<to> == $pos });
+            with $span {
+                my $word = $text.substr(.<from>, .<to> - .<from>);
+                given .<class> {
+                    when 'command' {
+                        my %k = self.irak-command-kind($word.words.head // $word);
+                        return do given %k<kind> {
+                            when 'alias'    { "alias {$word.words.head} → %k<what>" }
+                            when 'external' { "external command %k<what>" }
+                            when 'unknown'  { "command %k<what>, not found" }
+                            default         { "%k<kind> %k<what>" }
+                        }
+                    }
+                    when 'routine' {
+                        return "routine $word" ~ (CORE::{"&$word"}:exists ?? ' (core)' !! '');
+                    }
+                    when 'naked-string' { return "naked string \"$word\"" }
+                    when 'variable' {
+                        my $v := self!irak-lexical($word);
+                        return "variable $word" ~ ($v.defined || nqp::isconcrete($v) ?? ", {$v.^name}" !! '');
+                    }
+                    when 'undeclared' { return "undeclared variable $word" }
+                    when 'keyword'    { return "keyword $word" }
+                    when 'path' {
+                        my $p = $word ~~ /^ '~' ['/' | $] / ?? $*HOME ~ $word.substr(1) !! $word;
+                        my $io = $p.IO;
+                        return "path $word, " ~ ($io.d ?? 'a directory' !! $io.e ?? 'a file' !! 'not found');
+                    }
+                }
+            }
+            # an argument of a command
+            with %f<stages>.first({ .<syntax> eq 'shell' && .<from> <= $pos <= .<to> }) -> %st {
+                my $stage = $text.substr(%st<from>, %st<to> - %st<from>);
+                for $stage.match(/ \S+ /, :g).skip -> $arg {
+                    return "argument \"$arg\""
+                      if %st<from> + $arg.from <= $pos <= %st<from> + $arg.to;
+                }
+            }
+            with %f<error> -> %e {
+                return "\c[WARNING SIGN] %e<message>"
+                  if !%e<pos>.defined || $pos >= %e<pos> || $pos >= $text.trim-trailing.chars;
+            }
+            ''
+        }
+
+        # irak feedback in TEM: the feedback of the input $buffer, and the
+        # expr line for the cursor at $pos. Feedback never runs anything:
+        # code that runs at compile time (BEGIN, use, …) is not parsed.
+        method irak-tem-feedback(Str:D $buffer, Int:D $pos --> Map:D) {
+            my %f = $buffer ~~ / <!after <[\w\-]>> [ BEGIN | CHECK | use | need | require
+                                   | constant | macro | EVAL ] <!before <[\w\-]>> /
+              ?? Map.new: (:text($buffer), :spans(()), :stages(irak-text-stages($buffer)),
+                           :error(Map.new: (:message('not parsed: it would run code'), :pos(Nil))))
+              !! self.irak-feedback($buffer, :!declare);
+            Map.new: (:stages(%f<stages>), :expr(self.irak-expr(%f, $pos)))
         }
 
         # irak: what Enter does on the buffer $line, $before being the lines
@@ -2062,6 +2299,8 @@ do {
                 # output that arrives while a submission runs
                 $!transcript.events.tap: { self!tem-later };
                 signal(SIGWINCH).tap: { self!tem-resize; self!tem-draw };
+                # the status line counts the seconds a submission runs
+                Supply.interval(1).tap: { self!tem-later };
                 # `exit` leaves the alternate screen first
                 my &exit = &*EXIT;
                 PROCESS::<&EXIT> := -> $status { self!tem-stop; exit($status) };
@@ -2077,6 +2316,8 @@ do {
                       self!tem-value-text($value, $format, $width)
                   }),
                   :complete(-> $line, $pos { self!tem-complete($line, $pos) }),
+                  :feedback(-> $buffer, $pos { self.irak-tem-feedback($buffer, $pos) }),
+                  :status({ Map.new: (:cwd(~$*CWD), :branch(self!tem-branch(~$*CWD))) }),
                   # atuin gets the terminal as fzf does
                   :search(-> $query {
                       self!tem-hand-over({ try self.irak-atuin-search($query) })
@@ -2097,6 +2338,42 @@ do {
             $*ERR = REPL::Transcript::Tee.new(:out(Nil), :$!transcript);
             $!osc133 = False;
             True
+        }
+
+        # The git branch of $dir, read from HEAD without running git: the
+        # branch name, a detached HEAD's short hash, or Nil outside git.
+        # Read again at most every second.
+        has $!tem-branch-at;
+        has $!tem-branch-key;
+        has $!tem-branch;
+        method !tem-branch(Str:D $dir) {
+            return $!tem-branch
+              if $!tem-branch-key.defined && $!tem-branch-key eq $dir && now - $!tem-branch-at < 1;
+            $!tem-branch-key = $dir;
+            $!tem-branch-at  = now;
+            $!tem-branch = try {
+                my $io = $dir.IO;
+                my $branch;
+                loop {
+                    my $git = $io.add('.git');
+                    if $git.e {
+                        my $gitdir = $git.d ?? $git
+                          !! ($git.slurp ~~ /^ 'gitdir:' \h* (\N+) /
+                               ?? (~$0.trim andthen .starts-with('/') ?? .IO !! $io.add($_))
+                               !! Nil);
+                        with $gitdir {
+                            my $head = .add('HEAD').slurp.trim;
+                            $branch = $head ~~ /^ 'ref:' \h* 'refs/heads/' (\N+) /
+                              ?? ~$0 !! $head.substr(0, 7);
+                        }
+                        last;
+                    }
+                    my $up = $io.parent;
+                    last if $up.absolute eq $io.absolute;
+                    $io = $up;
+                }
+                $branch
+            }
         }
 
         # TEM needs a terminal and the line editor's raw input.

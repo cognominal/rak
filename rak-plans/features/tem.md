@@ -123,7 +123,7 @@ On the `irak-tem` branch, in steps that can each be merged:
    gives it the alternate screen, raw keys from Terminal::LineEditor, and whole
    frames drawn with synchronized output. While a submission runs, `$*OUT` and
    `$*ERR` go only into the transcript, which redraws at most every 30 ms. The keys
-   of the table above work except `Alt-f`, which is step 5. An incomplete
+   of the table above work. An incomplete
    submission stays in the input as one multi-line edit. Enter submits it;
    Alt-Enter adds a line. Tab is irak's own completion (paths, selectors,
    methods, `!n`): several candidates go to fzf, which gets the terminal as the
@@ -173,7 +173,17 @@ On the `irak-tem` branch, in steps that can each be merged:
    the transcript, copies the selected output without its colors, or the last
    one when none is selected, through OSC 52. tuios passes OSC 52 only from the
    focused pane (`osc52_write = 'focused'`).
-5. The stages line and the expr line ([irak feedback](irak-feedback.md)).
+5. The stages line, the expr line and the status line
+   ([irak feedback](irak-feedback.md)).
+   Done, as a first cut: while the input is edited, the two lines sit under
+   it and follow each key. `irak-tem-feedback` in REPL.rakumod parses the
+   input without running it, and `REPL::TEM` lays the fields out under the
+   cursor's line. `Alt-f` hides them; a screen of fewer than 12 rows has none.
+   The bottom row is the [status line](irak-feedback.md#status-line), never
+   hidden: the directory and its git branch, the next submission's number,
+   the modes that are not the default, and the last exit status, or how long
+   the running submission has run. What
+   [irak feedback](irak-feedback.md#in-tem) leaves for later is listed there.
 
 Tests draw TEM on an in-memory screen, send it keys and compare the screen as text;
 tuios smoke tests drive a real pane on top. Escape output is never snapshotted: it

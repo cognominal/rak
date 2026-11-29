@@ -27,6 +27,7 @@ class REPL::Transcript {
         has Str $.prompt;        # the prompt it was typed at
         has Str $.source is rw;  # what was typed, lines joined by \n
         has Int $.status is rw;  # its exit status once finished, else Nil
+        has     $.started = now;  # when it started
         has     $.value  is rw;  # the value irak showed, if any
         has Bool $.has-value is rw = False;
         has Str $.format is rw;  # the value's format (table, JSON, …)

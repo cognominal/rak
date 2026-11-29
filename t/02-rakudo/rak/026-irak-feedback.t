@@ -8,7 +8,7 @@ use nqp;
 #
 # irak-feedback and irak-enter need no terminal, so they are called directly.
 
-plan 44;
+plan 53;
 
 %*ENV<RAKUDO_LINE_EDITOR> = 'none';   # keep the history file alone
 my $repl = REPL.new(nqp::getcomp('Raku'), {}, True);
@@ -114,5 +114,27 @@ subtest 'the line editor hooks' => {
     is-deeply on-finish('my $k = 1'), True, 'a second Enter finishes';
     nok $repl.irak-colors, 'and drops the colors';
 }
+
+
+# TEM's feedback lines (rak-plans/features/irak-feedback.md)
+sub stages($submission) {
+    $repl.irak-tem-feedback($submission, 0)<stages>.map({
+        "{$submission.substr(.<from>, .<to> - .<from>)}:{.<syntax>}:{.<in>}→{.<out>}"
+    }).join('  ')
+}
+sub expr($submission, $pos) { $repl.irak-tem-feedback($submission, $pos)<expr> }
+is stages('cat x.yaml | from-yaml | .servers | ^sort'),
+  'cat x.yaml:shell:→bytes  from-yaml:shell:yaml→values  .servers:plain:values→?  ^sort:shell:bytes→bytes',
+  'a field for each pipeline stage';
+is stages('cat x | lines'), 'cat x:shell:→bytes  lines:plain:lines→?',
+  'bytes become lines for a rak stage';
+is stages('ls; say 1'), 'ls:shell:→table  say 1:plain:→?', 'a statement that is no pipeline is one stage';
+is stages('cat x | say (1 +'), 'cat x:shell:→?  say (1 +:plain:?→?', 'what does not parse is cut at its pipes';
+is expr('ls', 1), 'builtin ls', 'the expr line: a builtin';
+is expr('ls foo bar', 8), 'argument "bar"', 'an argument of a command';
+is expr('say foo', 5), 'naked string "foo"', 'a naked string';
+is expr('say (1 +', 8), "\c[WARNING SIGN] Missing required term after infix", 'the parse error';
+is expr('BEGIN { say 1 }', 0), "\c[WARNING SIGN] not parsed: it would run code",
+  'code that runs at compile time is not parsed';
 
 # vim: expandtab shiftwidth=4

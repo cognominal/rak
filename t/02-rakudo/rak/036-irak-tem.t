@@ -4,7 +4,7 @@ use Test;
 # input on a screen of rows, which these tests compare as text, and a real
 # session in TEM leaves its plain copy in the scrollback.
 
-plan 10;
+plan 12;
 
 sub transcript() {
     my $t = REPL::Transcript.new;
@@ -165,6 +165,78 @@ subtest 'the mouse, and copying' => {
     ok $tem.mouse, 'the mouse is on';
     keys $tem, 'Alt-m';
     nok $tem.mouse, 'Alt-m turns it off';
+}
+
+subtest 'the feedback lines' => {
+    # stages: the spaced pipes cut the input; expr: the offset of the cursor
+    my &feedback = -> $buffer, $pos {
+        my @stages;
+        my $from = 0;
+        for $buffer.split(/ \h '|' \h /, :v) -> $piece, $pipe? {
+            @stages.push: Map.new: (:from(+$from), :to($from + $piece.chars),
+              :syntax($piece.starts-with('ls') ?? 'shell' !! 'plain'),
+              :in(@stages ?? 'values' !! ''), :out($piece.starts-with('ls') ?? 'table' !! '?'));
+            $from += $piece.chars + ($pipe // '').chars;
+        }
+        Map.new: (:@stages, :expr("at $pos"))
+    }
+    my $tem = REPL::TEM.new(:transcript(REPL::Transcript.new), :&feedback, :!color,
+      :rows(12), :cols(30));
+    $tem.begin(:prompt('[1] > '));
+    keys $tem, |'ls -l | grep foo'.comb;
+    is $tem.text, q:to/END/.chomp, 'a field under each stage, then the expr line';
+        [1] > ls -l | grep foo
+              table‾ values ?_
+        at 16
+        END
+    keys $tem, 'Ctrl-A';
+    is $tem.text.lines.tail, 'at 0', 'the expr line follows the cursor';
+    keys $tem, 'Ctrl-E', "Alt-\r", '|', ' ', 's', 'o', 'r', 't';
+    is $tem.text.lines[1..2].join("\n"), "      | sort\n      _v ?__",
+      'a stage over two lines: its part on the cursor line';
+    keys $tem, 'Alt-f';
+    is $tem.text.lines.elems, 2, 'Alt-f hides them';
+    keys $tem, 'Alt-f';
+    $tem.rows = 11;
+    is $tem.text.lines.elems, 2, 'so does a short screen';
+    my $narrow = REPL::TEM.new(:transcript(REPL::Transcript.new), :&feedback, :!color,
+      :rows(12), :cols(30));
+    $narrow.begin(:prompt('> '));
+    keys $narrow, |'ls | xy | z'.comb;
+    is $narrow.text.lines[1], '  ‾t‾ v ?_ __',
+      'narrow fields shrink to initials, then to the bar';
+}
+
+subtest 'the status line' => {
+    my %status = :cwd($*HOME.add('git/rak').absolute), :branch<irak-tem>;
+    my $tem = REPL::TEM.new(:transcript(transcript), :status({ %status.Map }), :!color,
+      :rows(8), :cols(50));
+    $tem.begin(:prompt('[1] > '));
+    my @lines = $tem.text.lines;
+    is @lines.elems, 8, 'it takes the bottom row';
+    is @lines.tail, '~/git/rak  irak-tem                   [1] · exit 0',
+      'the directory, the branch, the number, the last status';
+    is @lines[*-2], '[1] >', 'the input above it';
+    $tem.click(7);
+    is $tem.focus, 'input', 'a click on it selects nothing';
+    keys $tem, 'Alt-m', 'Alt-f';
+    is $tem.text.lines.tail, '~/git/rak  [1] · mouse off · feedback off · exit 0',
+      'the modes that are not the default, before the branch';
+    $tem.cols = 30;
+    is $tem.text.lines.tail, '~/git/rak         [1] · exit 0', 'too narrow: the modes go too';
+    $tem.cols = 12;
+    is $tem.text.lines.tail, '…rak  exit 0', 'then the number, then the directory is cut';
+
+    my $t = REPL::Transcript.new;
+    $t.start(:prompt('[0] > '), :source('die')); $t.error('Died'); $t.finish(1);
+    my $color = REPL::TEM.new(:transcript($t), :status({ %status.Map }), :rows(8), :cols(50));
+    $color.begin(:prompt('[0] > '));
+    like $color.frame<rows>.tail, / "\e[22;31mexit 1" /, 'a failure in red, not dimmed';
+    like $color.frame<rows>.tail, / " ─" "─"+ " " /, 'a rule across the gap';
+    $t.start(:prompt('[0] > '), :source('sleep 9'));
+    my $running = REPL::TEM.new(:transcript($t), :status({ %status.Map }), :!color,
+      :rows(8), :cols(50));
+    like $running.text.lines.tail, / '[0] · running 0s' $ /, 'how long the running one has run';
 }
 
 subtest 'a session in TEM' => {
