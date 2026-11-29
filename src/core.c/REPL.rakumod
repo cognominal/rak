@@ -860,7 +860,15 @@ do {
         sub irak-is-command(Str:D $name --> Bool:D) {
             return True if $name eq any(<ls cd type>)
               || (CORE::{"&RAK-BUILTIN-$name"}:exists);
-            return False if $name.contains('/');
+            if $name.contains('/') {    # `./x`, `/bin/x`, `~/x`, `~name/x`
+                my $path = $name;
+                if $name ~~ /^ '~' $<user>=[<-[/]>*] '/' / {
+                    my $home = $<user> ?? REPL::Completions::Engine.homes{~$<user>} !! ~$*HOME;
+                    return False without $home;
+                    $path = $home ~ $name.substr($/.to - 1);
+                }
+                return so try { $path.IO.e && !$path.IO.d };
+            }
             so (%*ENV<PATH> // '').split(':').first({
                 my $f = ($_ || '.').IO.add($name);
                 $f.e && !$f.d
@@ -1025,7 +1033,7 @@ do {
                 my Mu $made := $node.made;
                 my $name := nqp::isconcrete($made) ?? $made.^name !! '';
                 if $key eq 'rak-command' {
-                    with @children.first(*.key eq 'identifier') {
+                    with @children.first(*.key eq 'identifier' | 'path' | 'abs') {
                         @spans.push: ($node.from, .value.to, 'command');
                     }
                 }
@@ -1039,6 +1047,10 @@ do {
                   # not a contextualizer, `$(…)` or `~(…)`
                   && $text.substr($node.from, $node.to - $node.from) !~~ /^ <[$@%&~#]> '(' / {
                     @spans.push: ($node.from, $node.to, 'variable');
+                    return;
+                }
+                elsif $key eq 'rak-arg' && @children.first(*.key eq 'rak-tilde') {
+                    @spans.push: ($node.from, $node.to, 'path');    # `~/…`, `~name/…`
                     return;
                 }
                 elsif IRAK-PATH-NODES{$key} {

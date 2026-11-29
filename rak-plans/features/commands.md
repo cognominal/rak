@@ -20,6 +20,16 @@ my $x = ls           # not at statement level: the naked string 'ls'
 ^sort data.txt       # force the external command over the rak routine `sort`
 ```
 
+A command can also be a path: `./x`, `../x`, `~/x` and `~name/x` always are, and `/x`
+is when it names a file that is not a directory as the code compiles, so `/re/` stays a
+match. A path runs that file; aliases and rak names don't apply.
+
+```rak
+/bin/ls -l
+./configure --prefix=/usr
+~/bin/backup
+```
+
 A rak name wins over an external command of the same name; `^name` forces the external
 one. Setting routines are rak names too, so `sort` and `run` are rak's unless written
 `^sort`, `^run`.
@@ -35,6 +45,17 @@ Arguments parse like a Raku `<<…>>` list: whitespace separates words, quotes g
 and `{…}` interpolate. `$x` is never word-split; a list variable gives one argument per
 element. A leading `/` starts a naked path and `m/` a regex (matched against `$_`); a
 relative path starting with `m/` is written `./m/…`.
+
+A leading `~` is a home directory, in arguments and in redirection and load targets:
+`~` and `~/…` are `$*HOME`, `~name/…` is the home of user `name` (from `/etc/passwd`,
+then `getent passwd`), and an unknown user dies. The slash is what makes `~name` a
+home: without it, `~name` is a [`~` variable](sigils.md). A `~` inside a word stays
+as is (`a~/b`).
+
+```rak
+ls ~/.config ~root/     # ls /home/me/.config /root/
+my ~v = 'x'; echo ~v    # x: a variable
+```
 
 ```rak
 my @f = <a.txt b.txt>;

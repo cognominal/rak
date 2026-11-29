@@ -8,7 +8,7 @@ use nqp;
 #
 # irak-feedback and irak-enter need no terminal, so they are called directly.
 
-plan 42;
+plan 44;
 
 %*ENV<RAKUDO_LINE_EDITOR> = 'none';   # keep the history file alone
 my $repl = REPL.new(nqp::getcomp('Raku'), {}, True);
@@ -57,6 +57,8 @@ is spans('my $x; say $x, @*ARGS'), 'my:keyword $x:variable say:routine $x:variab
 is spans('my ~s; say ~s'), 'my:keyword ~s:variable say:routine ~s:variable', 'rak sigil variables';
 is spans('ls /etc ./a b/c ~ data.txt'), 'ls:command /etc:path ./a:path b/c:path ~:path',
   'paths in arguments, not data.txt';
+is spans('ls ~root/x ~/y'), 'ls:command ~root/x:path ~/y:path', 'home directories are paths';
+is spans('/bin/ls ~/y'), '/bin/ls:command ~/y:path', 'a command spelled as a path';
 is spans('ls >out 2>"e r" <in'), 'ls:command out:path "e r":path in:path',
   'redirection targets are paths';
 is spans('my $f; say 1 >$f'), 'my:keyword $f:variable say:routine $f:variable',

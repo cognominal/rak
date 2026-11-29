@@ -355,11 +355,11 @@ class REPL::Completions::Engine {
         my $left    = $before.substr(0, $from);
         # The statement's first word: after the last `;`, `|`, `(` or `{`.
         my $stmt    = ($left ~~ / <-[; | ( {]>* $ /).Str;
-        my $first   = ($stmt ~~ /^ \h* '^'? $<c>=[ <[\w\-./]>+ ] \h /) ?? ~$<c> !! '';
+        my $first   = ($stmt ~~ /^ \h* '^'? $<c>=[ <[\w\-./~]>+ ] \h /) ?? ~$<c> !! '';
         my $command = so $first && is-command($first);
         return Nil unless $command
           || $left ~~ / <[<>]> $ /
-          || $prefix.contains('/') || $prefix.starts-with('~');
+          || $prefix.contains('/') || $prefix.starts-with('~/');
         Map.new: (:$from, :$to, :$prefix, :$command)
     }
 
@@ -371,10 +371,14 @@ class REPL::Completions::Engine {
         my $slash = $prefix.rindex('/');
         my $dir   = $slash.defined ?? $prefix.substr(0, $slash + 1) !! '';
         my $base  = $slash.defined ?? $prefix.substr($slash + 1) !! $prefix;
-        if !$slash.defined && $prefix.starts-with('~') {
-            return Nil;     # `~user` is not completed
+        return self.user-candidates($prefix.substr(1), :$max)
+          if !$slash.defined && $prefix.starts-with('~');
+        my $real = $dir;
+        if $dir ~~ /^ '~' $<user>=[<-[/]>*] '/' / {
+            my $home = $<user> ?? self.homes{~$<user>} !! ~$*HOME;
+            return Nil without $home;
+            $real = $home.IO.add($dir.substr($/.to)).Str;
         }
-        my $real = $dir.starts-with('~/') ?? $*HOME.add($dir.substr(2)).Str !! $dir;
         my $io   = ($real || '.').IO;
         return Nil unless $io.d;
         my @names = (try $io.dir(:test({ $_ ne '.' && $_ ne '..' }))) // return Nil;
@@ -395,6 +399,34 @@ class REPL::Completions::Engine {
         my $where = $dir || './';
         Map.new: (items => @items,
           header => "$where · $n {$n == 1 ?? 'entry' !! 'entries'}"
+            ~ ($n > $max ?? " · showing $max" !! ''))
+    }
+
+    # Every user's home directory, by name: from `getent passwd`, which
+    # also asks NSS, else from /etc/passwd.
+    method homes() {
+        my @lines = (try {
+            my $p = run 'getent', 'passwd', :out, :err;
+            $p.err.slurp(:close);
+            $p.out.slurp(:close).lines
+        }) || (try '/etc/passwd'.IO.lines) || ();
+        Map.new: @lines.map({ my @f = .split(':'); @f[0] => @f[5] if @f >= 6 })
+    }
+
+    # `~` and `~us`: `~/`, then `~user/` for each user whose name starts so.
+    method user-candidates(Str:D $base, Int :$max = 200) {
+        my %homes = self.homes;
+        my @words = ('~/' if !$base),
+          |%homes.keys.grep(*.starts-with($base)).sort.map({ "~$_/" });
+        my $n = @words.elems;
+        return Nil unless $n;
+        my @items = @words.head($max).map(-> $word {
+            my $home = $word eq '~/' ?? ~$*HOME !! %homes{$word.substr(1, *-1)};
+            Map.new: (text => $word,
+              preview => $home.IO.d ?? self.path-preview($home.IO, True) !! "home: $home")
+        }).List;
+        Map.new: (items => @items,
+          header => "users · $n {$n == 1 ?? 'entry' !! 'entries'}"
             ~ ($n > $max ?? " · showing $max" !! ''))
     }
 

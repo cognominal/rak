@@ -415,8 +415,11 @@ say $? == 0, $?->exitcode      # $? is the last exit status, a Proc
 make 2>err >out >>log <in 2>&1 # redirections, touching their target
 ```
 
+A path is a command too: `./x`, `~/bin/x`, and `/bin/ls` when that file exists.
 In arguments, a leading `/` starts a naked path and `m/` starts a regex; write
-`./m/x` for a relative path named `m/…`.
+`./m/x` for a relative path named `m/…`. A leading `~` or `~/` is your home
+directory and `~name/` that user's (the slash matters: `~name` is a `~` variable),
+also in redirections: `ls >~/out`.
 
 Builtins:
 

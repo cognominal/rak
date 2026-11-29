@@ -97,8 +97,11 @@ names a file, not a selector of the topic. The other cases come after selectors 
 ### The candidates
 
 - **Entries.** The entries of the directory typed so far (the current one when no `/`
-  is typed) whose name starts with the rest. `~/` is the home directory, and stays
-  `~/` in the line.
+  is typed) whose name starts with the rest. `~/` and `~name/` are home directories,
+  and stay so in the line.
+- **Users.** In a command's argument, `~` and `~na` complete to `~/` and to `~name/`
+  for each user whose name starts with what follows `~`, from `getent passwd` (or
+  `/etc/passwd`); each previews its home directory.
 - **Directories** end in `/`, so a second TAB goes inside.
 - **Hidden entries** only show once the name starts with `.`.
 - **Quoting.** A path that a naked word cannot hold (`a b.md`) is inserted quoted:
