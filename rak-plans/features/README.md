@@ -28,7 +28,8 @@ and its status line says which.
 | [Highlighting](../highlight.md) | Coloring rak code by what each word denotes, in irak and the terminal cheat sheet. | WIP, NEEDSPEC |
 | [Indentation](indentation.md) | Indentation in place of braces. | PLANNED 0.4, NEEDSPEC |
 | [irak feedback](irak-feedback.md) | In TEM, the stages and expr lines under the submission being typed. | TBD, NEEDSPEC |
-| [irak history](irak-history.md) | `!n` and `!!n` re-run a submission and recall its value. | WIP |
+| [irak history](irak-history.md) | `!n` and `!!n` re-run a submission and recall its value; history examples. | WIP |
+| [Command palette](palette.md) | `Alt-x`: irak's own actions, history examples, help, language. | TBD |
 | [irak](irak.md) | The interactive session and its topic `$_`. | WIP, NEEDSPEC |
 | [myaml](myaml.md) | YAML literals and pattern matching on data structures. | PLANNED 0.3, NEEDSPEC |
 | [Naked strings](naked-strings.md) | Unquoted words as strings. | WIP, NEEDSPEC |

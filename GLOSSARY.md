@@ -30,6 +30,7 @@ Raku must not.
 [interrupted submission](#interrupted-submission) ·
 [irak](#irak) ·
 [irak config file](#irak-config-file) ·
+[irak language](#irak-language) ·
 [irak prompt](#irak-prompt) ·
 [irak submission](#irak-submission) ·
 [irak topic](#irak-topic) ·
@@ -138,6 +139,12 @@ An interactive rak session: the execution context in which rak evaluates stateme
 no source file (REPL, `-e`, standard input). An execution context, not a mode: its
 statements still parse in plain or shell syntax. Pronounced "eye-rak".
 _Avoid_: interactive mode, irak mode, REPL mode.
+
+<a id="irak-language"></a>**irak language**:
+The human language irak uses for its help sections and history-example comments. It is
+set in the irak config file; without a setting, `$LANG` decides, and English is the
+fallback.
+_Avoid_: locale, localisation, translation.
 
 <a id="irak-prompt"></a>**irak prompt**:
 irak reading its submissions from a person at a terminal, as opposed to `-e` or piped

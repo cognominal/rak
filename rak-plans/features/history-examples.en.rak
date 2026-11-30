@@ -1,0 +1,10 @@
+uc hello   # a naked string, and uc called without parentheses
+{ name => 'Ada', langs => ['raku', 'rak'] }   # a hash literal: its value becomes the topic $_
+.langs.1   # dotty subscripts on the topic: $_<langs>[1]
+{ users => [{name => 'Ada', age => 36}, {name => 'Alan', age => 41}] } >team.json   # >file.json writes the value as JSON
+<team.json | .users | map *.name | say;   # load a file and pipe it through stages, as in jq
+0.1 + 0.2 == 0.3   # True: decimals are exact rationals, not floats
+[+] 1..100   # a reduction: + between every element, 5050
+sub greet(~who = 'world') { "hello ~who" }; greet Ada   # a ~ native string parameter with a default
+(1..Inf).grep(*->is-prime).head(5)   # a lazy infinite list, only computed as far as needed
+(1, 1, * + * ... *).head(10)   # a sequence where each term is built from the two before

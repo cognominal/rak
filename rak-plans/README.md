@@ -32,7 +32,10 @@ The per-feature status and one-line definitions are in
 - [myaml](features/myaml.md): YAML literals and pattern matching on data.
 - [irak](features/irak.md): the interactive session.
 - [Completion](features/completion.md): TAB completes through fzf, previewing values.
-- [irak history](features/irak-history.md): `!n` / `!!n` recall of submissions.
+- [irak history](features/irak-history.md): `!n` / `!!n` recall of submissions, and
+  the history examples for beginners.
+- [Command palette](features/palette.md): `Alt-x` opens irak's own actions: history
+  examples, help sections, the irak language.
 - [atuin](features/atuin.md): record irak submissions in atuin, and import its history.
 - [Highlighting](highlight.md): coloring rak code by what each word denotes, in irak
   and in the terminal cheat sheet.
