@@ -52,8 +52,8 @@ unchanged is safe: the comment is only a comment.
   adds them on demand needs TEM.
 - The examples ship in the CORE setting, one block per irak language (English, French,
   Russian), one example per line, in `%REPL-HISTORY-EXAMPLES` of
-  `src/core.c/REPL-TEM.rakumod`; [history-examples.en.rak](history-examples.en.rak)
-  was the English draft. A test checks that the code before the `# ` is the same in
+  `src/core.c/REPL-TEM.rakumod`. The first ten were vetted on 2026-11-30;
+  [history-examples.en.rak](history-examples.en.rak) is their English source. A test checks that the code before the `# ` is the same in
   every language.
 - The rak series comes first, then the Raku one; each goes from simple to complex.
   The Raku series is written in rak spelling (`->meth`), since it runs in irak.
