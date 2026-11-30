@@ -302,6 +302,45 @@ irak:
   ~/.config/rak/init.rak    run before the first prompt
 
 Spacing is syntax: >out is a redirection, > out a comparison.
+ls as a table, select, sort-by, into: see the nushell section.
+»),))))),
+  Map.new((:name<nushell>, :rules(()), :text(Map.new((:en(Q«nushell builtins
+
+ls and the topical commands, named as in nushell, work on tables: lists
+of hashes, which irak shows as a grid.
+
+  ls                         name type size modified, sorted by name
+  ls -la *.md                flags -a -l -s -f -d -D -m; ls -h for help
+  ^ls                        GNU ls instead
+  ls | sort-by size -r       sort the rows by a column; -r reverses
+  ls | select name size      keep these columns, in this order
+  ls | reject modified       remove columns
+  ls | get name              one column, as a list
+  ls | drop 2                remove the last 2 rows
+  ls | drop column 1         remove the last column
+  ls | table -w 60           the grid as a Str, at most 60 wide
+  ls >files.yaml             the table as YAML; .json works too
+
+A topical command takes what is piped into it, else $_. Yours too:
+
+  sub top($n = 1) is topical { sort-by size -r | { $_->head($n) } }
+  ls | top 3
+
+JSON has no sizes, durations or dates; into converts strings, a value
+in $_ or, given column names, those columns:
+
+  into filesize              '1.2 MB', '1kib', or a number of bytes
+  into duration              '1min 30sec', or nanoseconds
+  into datetime              ISO 8601, or seconds since the epoch
+  <r.json | into datetime t  the column t of each row
+
+Settings, nushell's names, for instance in init.rak:
+
+  $*RAK-CONFIG.table.mode = 'light'      rounded light compact ascii none
+  $*RAK-CONFIG.filesize.unit = 'binary'  metric, binary, or a unit: MiB
+
+They are commands only in command position: say get name calls Raku's
+get. Write say (get name).
 »),))))),
 ;
 

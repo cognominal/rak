@@ -48,7 +48,7 @@ subtest 'the cursor path of a tentative parse' => {
 
 subtest 'the help sections' => {
     is-deeply REPL::Help.sections.map(*<name>).List,
-      <pipes sigils pairs hotkeys subscripts literals shell>, 'the sections';
+      <pipes sigils pairs hotkeys subscripts literals shell nushell>, 'the sections';
     like REPL::Help.text('sigils', 'en'), /^ 'Sigils' /, 'the sigils text';
     is REPL::Help.text('sigils', 'fr'), REPL::Help.text('sigils', 'en'), 'English when untranslated';
     nok REPL::Help.text('nope', 'en').defined, 'an unknown section';
@@ -80,7 +80,8 @@ subtest 'the suggested entry of the language cards' => {
     is suggested('ls -l', 3), 'shell', 'a command argument';
     is suggested('say 1 >f', 7), 'shell', 'a redirection';
     is suggested('alias ll=ls -l', 0), 'shell', 'an alias';
-    for <pairs subscripts literals shell> -> $name {
+    like REPL::Help.text('nushell', 'en'), /^ 'nushell builtins' .* 'sort-by' /, 'the nushell text';
+    for <pairs subscripts literals shell nushell> -> $name {
         ok REPL::Help.text($name, 'en').lines.map(*.chars).max <= 80, "$name fits 80 columns";
     }
 }

@@ -7,7 +7,7 @@ This the stage beyond the most [direct feedback](./irak-feedback.md) in the
 
 # help sections
 
-Status: WIP. Seven English sections and the mechanism below are done
+Status: WIP. Eight English sections and the mechanism below are done
 (`REPL::Help` in `src/core.c/REPL-TEM.rakumod`, `irak-cursor-path` in
 `src/core.c/REPL.rakumod`, tested by `t/02-rakudo/rak/040-irak-help.t`).
 
@@ -29,13 +29,15 @@ The sections, in palette order:
 - literals: numbers, strings, word lists, collections; pairs are in their own
   section.
 - shell: commands, redirections, aliases, and irak's own features.
+- nushell: `ls`, the topical commands, `into` and `$*RAK-CONFIG`
+  ([tables](tables.md)). It claims no rule: a topical command parses as any
+  command, so the cursor on `sort-by` suggests `shell`, whose text points here.
 
 Still to come:
 
 - operators
 - regexen
 - highlighting: see [highlighting](./highlight.md)
-- nushell: nushell like builtin.
 
 The help will be localized in the [irak language](../../GLOSSARY.md#irak-language),
 picked with the palette entry `irak: pick language`.
