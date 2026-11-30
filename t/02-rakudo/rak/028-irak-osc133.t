@@ -87,6 +87,7 @@ sub session(Str:D $line, :&until!, :$editor = True, :$disable, :$enter = "\r\r",
     $proc.kill(SIGKILL) unless $done;
     await Promise.anyof($done, Promise.in(5));   # reap; a killed Proc would throw if sunk
     $state.add('rak/history').unlink;
+    $state.add('config/rak/irak.toml').unlink;   # irak writes its [highlight] table
     .rmdir  for $state.add('rak'), $state.add('config/rak'), $state.add('config'), $state;
     plain($out)
 }

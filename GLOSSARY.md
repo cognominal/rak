@@ -127,8 +127,8 @@ _Avoid_: rc file, profile, user builtins, dotfile.
 
 <a id="irak-config-file"></a>**irak config file**:
 The user's declarative settings for the irak prompt, beside the startup file in the rak
-config directory: key bindings and TEM's display settings. Unlike the startup file, it
-runs no code, so a broken startup file does not lose it.
+config directory: key bindings, TEM's display settings and the highlighting colors.
+Unlike the startup file, it runs no code, so a broken startup file does not lose it.
 _Avoid_: rc file, keymap file.
 
 <a id="exit-status"></a>**exit status**:

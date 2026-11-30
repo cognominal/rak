@@ -28,6 +28,7 @@ $config.add('rak/http-headers.json').spurt:
   q[{ '127.0.0.1': { auth: 's3cret-t0ken' } }];
 LEAVE {
     $config.add('rak/http-headers.json').unlink;
+    $config.add('rak/irak.toml').unlink;   # irak writes its [highlight] table
     $config.add('rak').rmdir;
     $config.rmdir;
 }

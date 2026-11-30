@@ -254,17 +254,32 @@ do {
         }
     }
 
-    # irak: the one table of highlighting codes (rak-plans/features/highlight.md), used by
-    # the input field and, through REPL.irak-sgr, by the cheat sheet.
+    # irak: the built-in highlighting codes (rak-plans/features/highlight.md),
+    # the colors vim-raku shows for Raku, on the 16 ANSI colors. The cheat
+    # sheet uses them as they are (REPL.irak-sgr); the input field uses them
+    # overridden by the irak config file's [highlight] table
+    # (REPL.irak-highlight), which irak writes with these on its first start.
+    my @irak-classes =
+      <keyword routine command naked-string string number comment undeclared variable path>;
     my %irak-sgr =
-      keyword        => "\e[1;35m",
-      routine        => "\e[36m",
-      command        => "\e[1;32m",
-      naked-string   => "\e[33m",
-      undeclared     => "\e[4;31m",
-      variable       => "\e[3m",
-      path           => "\e[34m",
+      keyword        => "\e[1;3;95m",
+      routine        => "\e[34m",
+      command        => "\e[1;33m",
+      naked-string   => "\e[32m",
+      string         => "\e[32m",
+      number         => "\e[31m",
+      comment        => "\e[3;90m",
+      undeclared     => "\e[4;91m",
+      variable       => "\e[3;96m",
+      path           => "\e[36m",
     ;
+
+    # irak: a [highlight] value: SGR parameters of the 16 colors and the
+    # attributes, joined by ';', or empty (the class is not colored).
+    my sub irak-sgr-ok(Str:D $value --> Bool:D) {
+        so $value.split(';', :skip-empty).all ~~ /^ [ <[0..9]> | 3 <[0..7 9]> | 4 <[0..7 9]> | 9 <[0..7]> | 10 <[0..7]> ] $/
+          and $value !~~ / ';;' | ^ ';' | ';' $ /
+    }
 
     my role TerminalLineEditorBehavior[$WHO] {
         my $cli-input = $WHO<CLIInput>;
@@ -289,6 +304,7 @@ do {
             $class.^add_method('visible-input-field-string', my method () {
                 my $contents := self.buffer.contents;
                 my $colors   := $repl.irak-colors;
+                my %sgr      := $repl.irak-highlight;
                 return plain(self)
                   if %*ENV<NO_COLOR> || self.mask.defined
                   || !$colors || $colors<text> ne $contents;
@@ -308,9 +324,9 @@ do {
                 for $colors<spans>.list {
                     my $from = max(.<from>, $pos);
                     my $to   = min(.<to>, $last);
-                    next unless $from < $to && (%irak-sgr{.<class>}:exists);
+                    next unless $from < $to && %sgr{.<class>};
                     $string ~= $contents.substr($pos, $from - $pos)
-                      ~ %irak-sgr{.<class>} ~ $contents.substr($from, $to - $from)
+                      ~ %sgr{.<class>} ~ $contents.substr($from, $to - $from)
                       ~ "\e[0m";
                     $pos = $to;
                 }
@@ -670,6 +686,7 @@ do {
         # irak: the history examples in the line editor's history
         # (rak-plans/features/irak-history.md#history-examples).
         has $!irak-examples;
+        has $!irak-highlight;
 
         # irak OSC 133 shell integration (semantic prompt marks): A before
         # the prompt, B after it, C before a submission's output, D;<status>
@@ -1986,6 +2003,7 @@ do {
                 RAK-WEB-ON();
                 PROCESS::<@IWEB> := [];
                 self!irak-make-dirs;
+                self!irak-highlight-init;
                 self!irak-startup-file(%adverbs) unless %adverbs<no-init>;
                 self!atuin-start;
                 # a first session: the history examples, to start from
@@ -3020,10 +3038,64 @@ do {
             drop('language', 'must be one of ' ~ REPL::HistoryExamples.languages.map(*.key).join(', '))
               if (%c<language>:exists)
               && ~%c<language> !(elem) REPL::HistoryExamples.languages.map(*.key);
-            for %c.keys.grep({ $_ !(elem) <fold leave color count-pipes keys language> }) {
+            if %c<highlight>:exists {
+                if %c<highlight> !~~ Associative {
+                    drop('highlight', 'must be a table');
+                }
+                else {
+                    my %h = %c<highlight>;
+                    for %h.keys.sort -> $class {
+                        if $class !(elem) @irak-classes {
+                            note "irak: $file: highlight.$class is not a class (@irak-classes.join(', '))";
+                            %h{$class}:delete;
+                        }
+                        elsif %h{$class} !~~ Str || !irak-sgr-ok(%h{$class}) {
+                            note "irak: $file: highlight.$class must be SGR parameters of the 16 colors, such as \"1;34\"";
+                            %h{$class}:delete;
+                        }
+                    }
+                    %c<highlight> = %h.Map;
+                }
+            }
+            for %c.keys.grep({ $_ !(elem) <fold leave color count-pipes keys language highlight> }) {
                 note "irak: $file: unknown setting $_";
             }
             %c.Map
+        }
+
+        # irak: the highlighting codes of the input field: the built-in ones,
+        # each overridden by the irak config file's [highlight] table. An
+        # empty value leaves its class uncolored.
+        method irak-highlight(--> Map:D) {
+            $!irak-highlight //= do {
+                my %h = %irak-sgr;
+                with self!irak-config<highlight> {
+                    %h{.key} = .value ?? "\e[{.value}m" !! '' for .pairs;
+                }
+                %h.Map
+            }
+        }
+
+        # irak: write the built-in highlighting codes into the irak config
+        # file, as its [highlight] table, when it has none: the file is where
+        # the colors are read from, so they are there to be changed. It
+        # creates the file if need be.
+        method !irak-highlight-init(--> Nil) {
+            my $file := RAK-XDG-DIR('config').add('irak.toml');
+            my $text := $file.f ?? (try $file.slurp) !! '';
+            return without $text;
+            return if $text.lines.first(/^ \h* '[' \h* highlight \h* ']' /);
+            my $table := "# The highlighting codes: SGR parameters of the 16 colors\n"
+              ~ "# (rak-plans/features/highlight.md). \"\" leaves a class uncolored.\n"
+              ~ "[highlight]\n"
+              ~ @irak-classes.map({
+                    sprintf("%-12s = \"%s\"\n", $_, %irak-sgr{$_}.substr(2, *-1))
+                }).join;
+            $file.spurt: $text
+              ~ ($text && !$text.ends-with("\n") ?? "\n" !! '')
+              ~ ($text ?? "\n" !! '')
+              ~ $table;
+            CATCH { default { note "irak: cannot write [highlight] in $file: {.message}" } }
         }
 
         # irak: set a top-level setting of the irak config file to a string,

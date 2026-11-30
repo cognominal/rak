@@ -8,11 +8,12 @@ compiler will make, so a word that does not mean what the writer meant stands ou
 before anything runs.
 
 Status: WIP, NEEDSPEC. The convention is implemented in irak (cognominal/rak#1, branch
-`irak-feedback`) and in the terminal cheat sheet. Still to do (SPEC):
+`irak-feedback`) and in the terminal cheat sheet. The colors taken from vim-raku and
+the `[highlight]` table of the irak config file are done
+(`t/02-rakudo/rak/041-irak-highlight-config.t`). Still to do (SPEC):
 
-- the colors taken from vim-raku;
-- the `string`, `number` and `comment` classes in irak;
-- the `[highlight]` table of the irak config file;
+- the `string` and `number` classes in irak, and `comment` (only the cheat sheet has
+  it);
 - the cursor path on the expr line.
 
 The irak command that shows the cheat sheet is planned, and the open questions at the
@@ -111,16 +112,19 @@ purple and cyan: the roles hold, the hues differ.
 - **Each span ends with `\e[0m`.** Spans never nest and never span a line break.
 - **`NO_COLOR`.** When the `NO_COLOR` environment variable is set to a non-empty value
   (https://no-color.org), nothing is colored.
-- **One table.** The classes and their default codes are defined once, in `%irak-sgr`
-  (`src/core.c/REPL.rakumod`); the config file overrides them there. Every highlighter
-  uses it.
+- **One table of defaults.** The classes and their built-in codes are defined once, in
+  `%irak-sgr` (`src/core.c/REPL.rakumod`). The input field reads its codes from the
+  config file; the cheat sheet uses the built-in ones, so that the generated `.ans`
+  does not depend on whoever builds it.
 
 ## The config file
 
-The defaults above are built in. The `[highlight]` table of the
+irak reads the colors of the input field from the `[highlight]` table of the
 [irak config file](../../GLOSSARY.md#irak-config-file),
-`$XDG_CONFIG_HOME/rak/irak.toml`, overrides them, one class at a time. Its values are
-SGR parameters:
+`$XDG_CONFIG_HOME/rak/irak.toml`. At its start, when the file has no such table, irak
+appends one holding the built-in codes, and creates the file if need be. So the colors
+are where they are read from, ready to be changed, and a later start leaves them alone.
+Its values are SGR parameters:
 
 ```toml
 [highlight]
@@ -141,9 +145,8 @@ path         = "36"
   leaves the class uncolored.
 - **Errors:** an unknown class or a value with another parameter is noted
   (`irak: …/irak.toml: highlight.number must be SGR parameters of the 16 colors`) and
-  left out; that class keeps its default.
-- **`color = false`** in the same file still turns all highlighting off, as
-  `NO_COLOR` does.
+  left out; that class keeps its built-in code. So does a class the table leaves out.
+- **Changes** are read at irak's next start.
 
 ## The expr line
 
@@ -229,8 +232,6 @@ Making the cheat sheet found two bugs in irak's highlighting, both fixed:
 - Quoted strings and numbers are now colored, as vim-raku colors them. Does that drown
   the classes where rak differs (naked-string, command, undeclared)? If it does, the
   config file can blank `string` and `number`.
-- Should irak read the colors from the user's nvim theme, rather than ship the ones
-  found for `aether`?
 - Should the cheat sheet be rendered for the user's current terminal width rather than
   as written?
 - Should the generated `.ans` be committed (as now, so it can be read without a build)

@@ -14,9 +14,9 @@ my $proc = run $*EXECUTABLE, 'tools/rak-cheatsheet.raku', $md, :out, :err,
 my $out = $proc.out.slurp(:close);
 is $proc.err.slurp(:close), '', 'the generator runs without a word on stderr';
 
-ok $out.contains("\e[36muc\e[0m \e[33mhello\e[0m"), 'a block is highlighted';
-ok $out.contains("\e[2m# 6\e[0m"), 'its comments are dim';
-ok $out.contains("\e[1;32mcd\e[0m dir"), 'a phrase in a table is highlighted';
+ok $out.contains("\e[34muc\e[0m \e[32mhello\e[0m"), 'a block is highlighted';
+ok $out.contains("\e[3;90m# 6\e[0m"), 'its comments take the comment class';
+ok $out.contains("\e[1;33mcd\e[0m dir"), 'a phrase in a table is highlighted';
 
 is $out, $ans.IO.slurp, "$ans is up to date (make rak-cheatsheet)";
 

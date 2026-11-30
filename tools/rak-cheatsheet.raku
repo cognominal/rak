@@ -14,7 +14,6 @@ my $repl  = REPL.new(nqp::getcomp('Raku'), {}, True);
 my %sgr   = $repl.irak-sgr;
 my $reset = "\e[0m";
 my $bold  = "\e[1m";
-my $dim   = "\e[2m";
 
 # The examples leave out `my`, so an undeclared variable is shown as a
 # variable, not flagged.
@@ -92,7 +91,7 @@ sub spans-of(Str:D $text) {
     @spans
 }
 
-# A text with its spans, a line at a time, comments dimmed.
+# A text with its spans, a line at a time, comments in the comment class.
 sub paint(Str:D $text, @spans --> Seq) {
     my $offset = 0;
     gather for $text.split("\n") -> $line {
@@ -108,7 +107,7 @@ sub paint(Str:D $text, @spans --> Seq) {
             $pos = .<to>;
         }
         $out ~= $text.substr($pos, $code-end - $pos);
-        $out ~= $dim ~ $line.substr($comment) ~ $reset if $comment.defined;
+        $out ~= %sgr<comment> ~ $line.substr($comment) ~ $reset if $comment.defined;
         take $out;
         $offset = $end + 1;
     }
