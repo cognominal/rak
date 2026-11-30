@@ -276,7 +276,8 @@ class REPL::TEM {
     # The feedback lines: input, cursor offset -> a Map of stages (Maps of
     # from, to, syntax, in, out), expr (a Str), and optionally the cursor
     # path: path (Maps of name and class, outermost first) and rooted
-    # (whether it starts at the root).
+    # (whether it starts at the root); and optionally spans (Maps of from,
+    # to and class, offsets in the input), which color the input.
     has &.feedback;
     # the highlighting classes -> their SGR codes, for the cursor path
     has %.sgr;
@@ -287,6 +288,7 @@ class REPL::TEM {
     has Bool $.color = !%*ENV<NO_COLOR>;
     has      $!feedback-key;
     has      $!feedback-cache;
+    has      %!source-spans;     # a submission's index -> its spans
     # Past submissions, oldest first; the REPL adds to it.
     has $.history = [];
     has Int $.rows is rw = 24;
@@ -760,6 +762,15 @@ class REPL::TEM {
         my $sel  = !$plain && $!selected.defined && $e.index == $!selected;
         my $sgr  = ($e.failed ?? "\e[31m" !! '') ~ ($sel ?? "\e[7m" !! '');
         my @src  = $e.source.split("\n");
+        unless $plain {
+            # the source in the colors it had as the input
+            my @spans = self!source-spans($e);
+            my $start = 0;
+            @src = @src.map(-> $line {
+                LEAVE $start += $line.chars + 1;
+                @spans ?? self!paint-input($line, $start, @spans) !! $line
+            }) if @spans;
+        }
         my @lines = ($sgr ?? "$sgr$mark\e[0m" ~ $p.substr($mark.chars) !! $p) ~ @src[0];
         @lines.push: (' ' x $p.chars) ~ $_ for @src[1..*];
         my @body = self!body($e);
@@ -825,17 +836,50 @@ class REPL::TEM {
     # The stages line and the expr line, for the cursor's line, whose text
     # starts at column $indent.
     method !feedback-rows(Int:D $indent --> List:D) {
-        my $buffer = self.buffer;
         my $start  = @!buf[^$!row].map(*.chars + 1).sum;
-        my $key    = "$buffer\0{$start + $!col}";
+        my %f      = self!feedback;
+        my @fields = self!stage-fields(@!buf[$!row], $start, $indent, %f<stages>);
+        (self!stages-row(@fields), self!expr-row(%f, $!cols max 1))
+    }
+
+    # The feedback of the input and the cursor, asked once per change.
+    method !feedback(--> Map:D) {
+        my $buffer = self.buffer;
+        my $key    = "$buffer\0{self.offset}";
         unless $!feedback-key.defined && $!feedback-key eq $key {
-            $!feedback-cache = (try &!feedback($buffer, $start + $!col))
+            $!feedback-cache = (try &!feedback($buffer, self.offset))
               // Map.new: (:stages(()), :expr(''));
             $!feedback-key = $key;
         }
-        my %f    = $!feedback-cache;
-        my @fields = self!stage-fields(@!buf[$!row], $start, $indent, %f<stages>);
-        (self!stages-row(@fields), self!expr-row(%f, $!cols max 1))
+        $!feedback-cache
+    }
+
+    # The spans of a submission's source, kept: those of the input when it
+    # was submitted, else asked of the feedback once.
+    method !source-spans($e --> List:D) {
+        return () unless $!color && &!feedback && %!sgr;
+        (%!source-spans{$e.index} //= do {
+            my %f = $!feedback-key.defined && $!feedback-key.starts-with("{$e.source}\0")
+              ?? $!feedback-cache
+              !! ((try &!feedback($e.source, 0)) // Map.new);
+            (%f<spans> // ()).List
+        }).List
+    }
+
+    # The input's line $line, starting at offset $start of the buffer,
+    # with each span of the feedback in the color of its class.
+    method !paint-input(Str:D $line, Int:D $start, @spans --> Str:D) {
+        my $out = '';
+        my $pos = 0;
+        for @spans.sort(*.<from>) {
+            my $from = (.<from> - $start) max $pos;
+            my $to   = (.<to> - $start) min $line.chars;
+            my $sgr  = %!sgr{.<class>};
+            next unless $from < $to && $sgr;
+            $out ~= $line.substr($pos, $from - $pos) ~ $sgr ~ $line.substr($from, $to - $from) ~ "\e[0m";
+            $pos = $to;
+        }
+        $out ~ $line.substr($pos)
     }
 
     # The expr line: the cursor path from the root, each rule name in the
@@ -1033,6 +1077,9 @@ class REPL::TEM {
         my $cursor;
         if $!editing {
             my $indent = self!width($!prompt);
+            # the input in the colors of its classes
+            my @spans  = $!color && &!feedback && %!sgr ?? (self!feedback<spans> // ()).list !! ();
+            my $start  = 0;
             for @!buf.kv -> $i, $line {
                 my $lead = $i ?? ' ' x $indent !! $!prompt;
                 if $i == $!row {
@@ -1046,8 +1093,9 @@ class REPL::TEM {
                       ?? (@rows.elems + @pre.elems, 0)
                       !! (@rows.elems + @pre.elems - 1, $at);
                 }
-                @rows.append: self!wrap($lead ~ $line);
+                @rows.append: self!wrap($lead ~ (@spans ?? self!paint-input($line, $start, @spans) !! $line));
                 @rows.push: '' if $i == $!row && $cursor[0] >= @rows.elems;
+                $start += $line.chars + 1;
             }
             @rows.append: self!feedback-rows($indent)
               if &!feedback && $!show-feedback && $!rows >= 12 && $!focus eq 'input';

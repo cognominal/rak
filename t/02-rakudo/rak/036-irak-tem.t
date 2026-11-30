@@ -4,7 +4,7 @@ use Test;
 # input on a screen of rows, which these tests compare as text, and a real
 # session in TEM leaves its plain copy in the scrollback.
 
-plan 16;
+plan 17;
 
 sub transcript() {
     my $t = REPL::Transcript.new;
@@ -270,6 +270,34 @@ subtest 'the cursor path on the expr line' => {
     keys $color, '$';
     like $color.frame<rows>.join, / "\e[2mEXPR\e[0m" .* "\e[3;96mvariable\e[0m" /,
       'in color: a rule in the color of its class, the others dim';
+}
+
+subtest 'the input in the colors of its classes' => {
+    # the feedback colors the input: `say` a routine, numbers on each line
+    my &feedback = -> $buffer, $pos {
+        my @spans = $buffer.match(/ 'say' | \d+ /, :g).map({
+            Map.new: (:from(.from), :to(.to), :class(.Str eq 'say' ?? 'routine' !! 'number'))
+        });
+        Map.new: (:stages(()), :expr(''), :@spans)
+    }
+    my %sgr = routine => "\e[34m", number => "\e[31m";
+    my $tem = REPL::TEM.new(:transcript(REPL::Transcript.new), :&feedback, :color, :%sgr,
+      :rows(12), :cols(80));
+    $tem.begin(:prompt('> '));
+    keys $tem, |'say 1,'.comb, "Alt-\r", '2';
+    my @rows = $tem.frame<rows>;
+    is @rows[0], "> \e[34msay\e[0m \e[31m1\e[0m,", 'each span in its color';
+    is @rows[1], "  \e[31m2\e[0m", 'on every line of the input';
+    is $tem.text.lines[0], '> say 1,', 'the text is the same';
+    $tem.key('Ctrl-M');
+    $tem.transcript.start(:prompt('> '), :source("say 1,\n2"));
+    is $tem.frame<rows>[0], "> \e[34msay\e[0m \e[31m1\e[0m,", 'a submission keeps its colors';
+    my $plain = REPL::TEM.new(:transcript(REPL::Transcript.new), :&feedback, :!color, :%sgr,
+      :rows(12), :cols(80));
+    $plain.begin(:prompt('> '));
+    keys $plain, |'say 1'.comb;
+    is $plain.frame<rows>[0], '> say 1', 'none without color';
+    nok $tem.plain.contains("\e[34m"), 'nor in the copy left in the scrollback';
 }
 
 subtest 'the status line' => {

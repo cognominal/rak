@@ -182,7 +182,16 @@ keywords have a class, so the open rules of the tentative parse stay uncolored:
 
 ## Where it applies
 
-### irak
+### irak in TEM
+
+The input is colored as it is typed: TEM asks the feedback at each change for the
+stages and expr lines, and its spans (`irak-tem-feedback`, `REPL.irak-feedback` with
+`:!declare`) color the input. So `$a = 1` shows `$a` as undeclared until a first
+ENTER inserts `my`. A submission keeps the colors it had as the input, in the
+transcript; the copy TEM leaves in the scrollback is plain. Without color (`NO_COLOR`,
+`color = false`), nothing is colored.
+
+### irak outside TEM
 
 The first ENTER rewrites the line (inserting `my`) and colors it; see
 [irak](irak.md) and the cheat sheet. The spans come from

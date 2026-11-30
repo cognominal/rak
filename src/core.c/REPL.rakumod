@@ -1662,7 +1662,7 @@ do {
                 Map.new: (:$name, :class(irak-node-class(%f<spans>, $buffer, $from, $to)))
             });
             Map.new: (:stages(%f<stages>), :expr(self.irak-expr(%f, $pos)),
-                      :path(@path.List), :rooted(%c<rooted>))
+                      :path(@path.List), :rooted(%c<rooted>), :spans(%f<spans>))
         }
 
         # irak: what Enter does on the buffer $line, $before being the lines
