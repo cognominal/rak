@@ -342,7 +342,7 @@ do {
                 $cli.atuin-search = -> $query { self.irak-atuin-search($query) };
                 $cli.bind-key('Ctrl-I', 'irak-complete');
                 $cli.irak-tab = -> $line, $pos { self.irak-tab($line, $pos) };
-                $cli.bind-key($_, 'irak-palette') for <Alt-x F1>;
+                $cli.bind-key($_, 'irak-palette') for <Alt-x F1 Alt-h>;
             }
             $cli.load-history($.history-file);
         }
@@ -864,8 +864,13 @@ do {
                 return Nil;
             }
             my @items = $c<items>.List;
-            my @opts  = '--height=40%', '--layout=reverse', '--select-1', '--exit-0',
+            # :!select-one never runs the only match; :!sort keeps the
+            # items' order; :pos highlights the pos-th match, from 1.
+            my @opts  = '--height=40%', '--layout=reverse', '--exit-0',
                         "--delimiter=\t", '--with-nth=2..', "--query=$c<prefix>";
+            @opts.push: '--select-1' unless ($c<select-one>:exists) && !$c<select-one>;
+            @opts.push: '--no-sort' if ($c<sort>:exists) && !$c<sort>;
+            @opts.push: "--bind=result:pos($c<pos>)+unbind(result)" if $c<pos>;
             @opts.push: "--header=$c<header>" if $c<header>;
             # fzf runs its preview command in a shell, so the previews are
             # files written before it starts.
@@ -1198,6 +1203,8 @@ do {
                 ?? self!irak-stages($match, $prefix, :$nested)
                 !! irak-text-stages($text)),
               :error($error.defined ?? irak-error($error, $prefix) !! Nil),
+              :match(nqp::isconcrete($match) ?? $match !! Nil),
+              :$prefix,
             )
         }
 
@@ -1420,6 +1427,46 @@ do {
                   if !%e<pos>.defined || $pos >= %e<pos> || $pos >= $text.trim-trailing.chars;
             }
             ''
+        }
+
+        # The cursor path of $text at $pos: the grammar rules of the parse's
+        # nodes holding the cursor, innermost first. The parse is the
+        # feedback's, so it never runs anything. Without one, a lexical guess
+        # at the cursor's token: a sigiled name, or a pipe.
+        method irak-cursor-path(Str:D $text, Int:D $pos --> List:D) {
+            # the character under the cursor, else the one before it, but
+            # not a blank
+            my $at = ($pos, $pos - 1).first({ 0 <= $_ < $text.chars && $text.substr($_, 1) ~~ /\S/ });
+            return () without $at;
+            my %f = irak-runs-code($text) ?? Map.new !! self.irak-feedback($text, :!declare);
+            my Mu $root := %f<match>;
+            if nqp::isconcrete($root) {
+                my @path = irak-match-path($root, $at + %f<prefix>);
+                return @path.List if @path;
+            }
+            for $text.match(/ <[$@%&~#]> <[.!*?^:]>? <.alpha> [ \w | <[-']> <.alpha> ]* /, :g) {
+                return ('sigil',) if .from <= $pos <= .to;
+            }
+            return ('rak-pipeline',)
+              if $text.substr($pos, 1) eq '|' || $pos && $text.substr($pos - 1, 1) eq '|';
+            ()
+        }
+
+        # The names of the nodes from the deepest one holding $pos up to
+        # $root. A search of the whole tree, as an infix node spans only its
+        # operator.
+        sub irak-match-path(Mu $root, Int:D $pos) {
+            my %seen;
+            my sub find(Mu $node, Str:D $key) {
+                return Nil if %seen{nqp::objectid($node)}++;
+                for irak-match-children($node) {
+                    with find(.value, .key) -> @below {
+                        return $key ?? (|@below, $key) !! @below;
+                    }
+                }
+                $node.from <= $pos < $node.to ?? ($key || Empty,) !! Nil
+            }
+            (find($root, '') // ()).List
         }
 
         # irak feedback in TEM: the feedback of the input $buffer, and the
@@ -2547,7 +2594,7 @@ do {
                         self!tem-copy($text);
                     }
                     self!tem-suspend if $!tem.take-suspend;
-                    self!tem-palette if $!tem.take-palette;
+                    with $!tem.take-palette -> $mode { self!tem-palette($mode) }
                     self!tem-mouse($!tem.mouse);
                     if $r ~~ Str:D      { $result = $r; last }
                     elsif $r === False { last }
@@ -2631,17 +2678,36 @@ do {
 
         # The command palette (rak-plans/features/palette.md): irak's own
         # actions in fzf, off TEM's screen.
-        method !tem-palette(--> Nil) {
-            my @entries = 'History: add examples', 'irak: pick language';
+        # $mode 'help' (Alt-h) shows the help entries, the suggested one,
+        # for the cursor path, highlighted but not chosen.
+        method !tem-palette(Str:D $mode --> Nil) {
+            my $language = self!irak-language;
+            my @help  = REPL::Help.sections;
+            my @items =
+              Map.new((:text('History: add examples'),
+                       :preview('Put the history examples on the ↑/↓ history.'))),
+              Map.new((:text('irak: pick language'),
+                       :preview('Choose the language of help and history examples.'))),
+              |@help.map({ Map.new((:text("Help: {.<name>}"),
+                                    :preview(REPL::Help.text(.<name>, $language)))) });
+            my $pos;
+            if $mode eq 'help' {
+                my $path = (try self.irak-cursor-path($!tem.buffer, $!tem.offset)) // ();
+                $pos = (REPL::Help.suggest($path) // 0) + 1;
+            }
             my $i = self!tem-hand-over: {
                 try self.irak-fzf: Map.new((
-                  :items(@entries.map({ Map.new((:text($_),)) }).List),
-                  :prefix(''), :header('irak command palette')))
+                  :items(@items.List), :prefix($mode eq 'help' ?? 'Help: ' !! ''),
+                  :header('irak command palette'), :!select-one, :!sort,
+                  |(:$pos if $pos)))
             };
             return without $i;
-            given @entries[$i] {
+            given @items[$i]<text> {
                 when 'History: add examples' { self!irak-add-examples }
                 when 'irak: pick language'   { self!irak-pick-language }
+                when /^ 'Help: ' (.+) / {
+                    self!tem-page(REPL::Help.text(~$0, $language));
+                }
             }
         }
 

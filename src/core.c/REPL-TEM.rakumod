@@ -124,9 +124,83 @@ class REPL::HistoryExamples {
     }
 }
 
+# The help sections (rak-plans/features/help.md), in palette order: each
+# names the grammar rules it is about, and has its text per irak language.
+# Only English exists so far.
+my @REPL-HELP-SECTIONS =
+  Map.new((:name<pipes>, :rules(<rak-pipeline rak-stage>), :text(Map.new((:en(Q«Pipes
+
+In rak, | is always the pipe, never a junction: it gives what its left side
+outputs to the stage on its right. Commands and rak stages mix.
+
+  ^printf 'b\na\nb\n' | ^sort | ^uniq -c   commands: a Unix pipe
+  git log --format=%an | ->unique         a command's output is lines
+  <data.json | .users | map *.name;       rak stages only, as in jq
+  @rows | sort-by size | get name | say   a variable starts it
+
+What each stage gets:
+
+  command        its standard input
+  ->meth args    input.meth(args)
+  .path          input.path, a dotty subscript
+  { block }      the input as $_
+  name args      the input as the last argument
+  .              the input shown as JSON
+
+Each stage gets the whole input, not one value at a time: use map for that.
+A junction is written any(1, 2). The stages line, under the input, shows
+what each stage reads and outputs.
+»),))))),
+  Map.new((:name<sigils>, :rules(<sigil twigil>), :text(Map.new((:en(Q«Sigils
+
+A sigil starts a variable's name and says what it holds.
+
+  $   a scalar: one value          my $n = 42
+  @   an array: a list of values   my @a = 1, 2, 3
+  %   a hash: keys and values      my %h = a => 1
+  &   a routine, as a value        my &f = &say
+  ~   rak: a native string         my ~who = 'Ada'
+  #   rak: a native integer        my #n = 3
+
+The rak sigils are the type: my Str ~s and my int #n are compile errors.
+
+A twigil, after the sigil, says where the variable lives:
+
+  $.x   an attribute, with its accessor   has $.x
+  $!x   a private attribute               has $!x
+  $*x   a dynamic variable                $*HOME
+
+# is a sigil only before a name: "# " starts a comment.
+»),))))),
+;
+
+# The help sections and which one suits the cursor.
+class REPL::Help {
+    method sections(--> List:D) { @REPL-HELP-SECTIONS.List }
+
+    # The text of the section $name in $language, else in English.
+    method text(Str:D $name, Str() $language --> Str) {
+        with @REPL-HELP-SECTIONS.first(*<name> eq $name) {
+            .<text>{$language} // .<text><en>
+        }
+        else { Str }
+    }
+
+    # The index of the section suggested for a cursor path (grammar rule
+    # names, innermost first): the one claiming its innermost rule, or Nil.
+    method suggest(@path) {
+        for @path -> $rule {
+            with @REPL-HELP-SECTIONS.first({ $rule (elem) .<rules> }, :k) {
+                return $_;
+            }
+        }
+        Nil
+    }
+}
+
 # The actions keys can be bound to (rak-plans/features/tem.md#keys).
 my constant TEM-ACTIONS = set <transcript prev next fold pull pager copy
-  page-up page-down half-up half-down input feedback mouse palette>;
+  page-up page-down half-up half-down input feedback mouse palette help>;
 
 my sub tem-default-keys() {
     input => {
@@ -136,6 +210,7 @@ my sub tem-default-keys() {
         feedback   => <Alt-f>,
         mouse      => <Alt-m>,
         palette    => <Alt-x F1>,
+        help       => <Alt-h>,
         page-up    => <PageUp>,
         page-down  => <PageDown>,
     },
@@ -248,14 +323,15 @@ class REPL::TEM {
     has      $.examples;
     has      $!tour;             # the example the input was recalled from
     has      $!next-tour;        # the example the next input starts with
-    has Bool $!palette = False;  # a key asked for the command palette
+    has      $!palette;          # a key asked for the command palette: 'all' or 'help'
 
     submethod TWEAK() {
         $!examples //= REPL::HistoryExamples.new(:$!history);
     }
 
-    # Whether a key asked for the command palette, once.
-    method take-palette(--> Bool:D) { my $p = $!palette; $!palette = False; $p }
+    # What a key asked the command palette for, once: 'all', 'help' (Alt-h:
+    # the help entries, the one for the cursor highlighted) or Nil.
+    method take-palette() { my $p = $!palette; $!palette = Nil; $p }
 
     # A new input at $prompt. $pending is the incomplete submission it
     # continues, which the input starts with.
@@ -288,6 +364,9 @@ class REPL::TEM {
 
     method buffer(--> Str:D) { @!buf.join("\n") }
     method cursor() { ($!row, $!col) }
+
+    # The cursor as an offset in the buffer.
+    method offset(--> Int:D) { @!buf[^$!row].map(*.chars + 1).sum + $!col }
 
     # Whether Ctrl-Z asked to suspend irak, once.
     has Bool $!suspend = False;
@@ -383,7 +462,8 @@ class REPL::TEM {
             when 'input'     { self!to-input }
             when 'feedback'  { $!show-feedback = !$!show-feedback }
             when 'mouse'     { $!mouse = !$!mouse }
-            when 'palette'   { $!palette = True }
+            when 'palette'   { $!palette = 'all' }
+            when 'help'      { $!palette = 'help' }
         }
     }
 

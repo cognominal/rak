@@ -15,6 +15,7 @@ Raku must not.
 [command catalog](#command-catalog) ·
 [command palette](#command-palette) ·
 [counts line](#counts-line) ·
+[cursor path](#cursor-path) ·
 [dotty subscript](#dotty-subscript) ·
 [dwim](#dwim) ·
 [exit status](#exit-status) ·
@@ -24,6 +25,7 @@ Raku must not.
 [folded output](#folded-output) ·
 [format](#format) ·
 [formatter](#formatter) ·
+[help section](#help-section) ·
 [history example](#history-example) ·
 [huff](#huff) ·
 [input redirection](#input-redirection) ·
@@ -54,6 +56,7 @@ Raku must not.
 [stages line](#stages-line) ·
 [startup file](#startup-file) ·
 [status line](#status-line) ·
+[suggested entry](#suggested-entry) ·
 [table](#table) ·
 [tag](#tag) ·
 [TEM](#tem) ·
@@ -181,6 +184,16 @@ opening a help section. Its entries act on the irak prompt; they are not command
 by a submission.
 _Avoid_: menu, launcher, command catalog.
 
+<a id="help-section"></a>**help section**:
+A page of irak's help on one topic, such as sigils or pipes, in the irak language. Each
+is an entry of the command palette.
+_Avoid_: help page, manual entry.
+
+<a id="suggested-entry"></a>**suggested entry**:
+The command palette entry that suits the cursor, highlighted when the palette opens but
+not chosen: the help section about the innermost node of the cursor path.
+_Avoid_: proposed entry, preselected entry.
+
 <a id="stages-line"></a>**stages line**:
 In TEM, the line under a submission that shows, under each pipeline stage, what the
 stage reads and outputs, colored by the stage's syntax: under the submission being
@@ -190,6 +203,12 @@ edited, and under the one running.
 In TEM, the line under the stages line that tells what the token under the cursor is and
 what it resolves to: a naked string, a routine, an external command, an alias, ….
 _Avoid_: token line.
+
+<a id="cursor-path"></a>**cursor path**:
+The chain of syntax nodes of a submission that hold the cursor, innermost first: on the
+`$` of `$a = 1`, the sigil, then the variable, then the assignment. It comes from parsing
+the submission, never from running it.
+_Avoid_: node chain, ancestry, breadcrumb.
 
 <a id="counts-line"></a>**counts line**:
 In TEM, the line that takes the expr line's place while a submission runs: under each

@@ -7,10 +7,16 @@ This the stage beyond the most [direct feedback](./irak-feedback.md) in the
 
 # help sections
 
-alt h (default) opens the [command palette](palette.md) prefilled with `Help: `
-and the word under the cursor, so its fzf menu lists the help sections, most
-relevant first, with a preview pane. Each section is a palette entry
-`Help: <section>`.
+Status: WIP. Two English test sections, `sigils` and `pipes`, and the mechanism
+below are done (`REPL::Help` in `src/core.c/REPL-TEM.rakumod`,
+`irak-cursor-path` in `src/core.c/REPL.rakumod`, tested by
+`t/02-rakudo/rak/040-irak-help.t`).
+
+alt h (default) opens the [command palette](palette.md) with the query `Help: `,
+so its fzf menu lists every [help section](../../GLOSSARY.md#help-section), with
+a preview pane. Each section is a palette entry `Help: <section>`. ENTER opens
+the section in the pager; Esc leaves the input as it was. Outside TEM, alt h
+prints `irak: the command palette needs TEM`.
 
 The sections will be
 - sigils
@@ -24,6 +30,35 @@ The sections will be
 The help will be localized in the [irak language](../../GLOSSARY.md#irak-language),
 picked with the palette entry `irak: pick language`.
 For now generated the section  content in english, french, russian.
+A section without a translation is shown in English.
 
 See also the [history examples](irak-history.md#history-examples), the other
 beginner aid reached from the palette.
+
+## The suggested entry
+
+The palette opens with the [suggested entry](../../GLOSSARY.md#suggested-entry)
+highlighted, not chosen: ↑/↓ move off it, ENTER opens it. It comes from the
+[cursor path](../../GLOSSARY.md#cursor-path):
+
+```
+my $a; $a = 1        cursor on the second $
+  sigil → variable → assignment (EXPR) → statement → …
+```
+
+- **Each section claims grammar rules.** `sigils` claims `sigil` and `twigil`;
+  `pipes`, `rak-pipeline` and `rak-stage`. The suggested entry is the section
+  claiming the innermost rule of the path, so on `$` of `@a | sort` it is
+  sigils, and on `sort` it is pipes. With no claim, the first section is
+  highlighted.
+- **The path comes from the feedback's parse**, which never runs anything, and
+  hides undeclared variables behind declarations so that `$a = 1` parses.
+- **An infix node spans only its operator** in the Match tree, so the path is
+  found by a search of the whole tree, not by descending through the nodes
+  whose span holds the cursor.
+- **The cursor's character** is the one under it, else the one before it, as at
+  the end of the line; on a blank there is no path.
+- **When the input does not parse**, or would run code, the path is a lexical
+  guess at the cursor's token: `sigil` on a sigiled name, `rak-pipeline` on `|`.
+- The [expr line](../../GLOSSARY.md#expr-line) is meant to show the cursor path
+  too, later.

@@ -1,8 +1,7 @@
 # The command palette
 
-Status: WIP. Implemented: the palette with its first two entries, Alt-x/F1, the notice
-outside TEM. Not yet: `Help: <section>` entries and `Alt-h`, which wait for the help
-sections ([help](help.md)).
+Status: WIP. Implemented: the palette, Alt-x/F1, Alt-h, the notice outside TEM, and
+two English test help sections ([help](help.md)).
 
 The [command palette](../../GLOSSARY.md#command-palette) is TEM's searchable menu of
 irak's own actions, in the style of VS Code's and tuios's palettes. It is the way in for
@@ -17,9 +16,12 @@ features a beginner cannot guess the key of: the first entries add the
 - The palette is an fzf menu ([ADR 0008](../../docs/adr/0008-completion-menus-use-fzf.md)).
   ENTER runs the chosen entry, Esc leaves the input as it was.
 - Entries are labelled `Category: action`, so typing the category filters them.
-- `Alt-h` opens the palette prefilled with `Help: ` and the word under the cursor
-  ([help](help.md)).
-- Outside TEM, `Alt-x` prints `irak: the command palette needs TEM` and leaves the
+- `Alt-h` opens the palette with the query `Help: `, and the
+  [suggested entry](../../GLOSSARY.md#suggested-entry) for the cursor highlighted, not
+  chosen ([help](help.md#the-suggested-entry)).
+- The palette never runs an entry by itself, even when it is the only match; entries
+  keep their order, and each has a preview.
+- Outside TEM, `Alt-x` and `Alt-h` print `irak: the command palette needs TEM` and leaves the
   buffer alone.
 
 ### Entries
@@ -37,7 +39,8 @@ features a beginner cannot guess the key of: the first entries add the
   the irak config file as `language = "fr"`. Without it, the language comes from
   `$LC_ALL`, `$LC_MESSAGES` or `$LANG`, else English. History examples already in the session are
   replaced by the new language's. Help sections are shown in it from then on.
-- **Help: <section>** has one entry per section listed in [help](help.md).
+- **Help: <section>** has one entry per section listed in [help](help.md). ENTER
+  opens it in the pager.
 
 ## Notes
 
