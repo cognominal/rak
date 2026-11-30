@@ -254,7 +254,7 @@ do {
         }
     }
 
-    # irak: the one table of highlighting codes (rak-plans/highlight.md), used by
+    # irak: the one table of highlighting codes (rak-plans/features/highlight.md), used by
     # the input field and, through REPL.irak-sgr, by the cheat sheet.
     my %irak-sgr =
       keyword        => "\e[1;35m",

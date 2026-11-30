@@ -30,7 +30,7 @@ here, because they go stale.
 | irak's web log, `@*IWEB` | [URL targets](features/url-targets.md) | `t/02-rakudo/rak/025-*` |
 | irak `- ` keeps the topic | [irak](features/irak.md) | `t/02-rakudo/rak/023-*` |
 | irak: pin the topic, `! ` | [irak](features/irak.md) | `t/02-rakudo/rak/030-*` |
-| irak highlights the input line, a terminal cheat sheet | [highlight](highlight.md) | `t/02-rakudo/rak/026-*`, `027-*` |
+| irak highlights the input line, a terminal cheat sheet | [highlight](features/highlight.md) | `t/02-rakudo/rak/026-*`, `027-*` |
 | irak's startup file `init.rak`, XDG folders, `--no-init` | [startup file](features/startup-file.md), ADR 0006 | `t/02-rakudo/rak/029-*` |
 | irak records in atuin, Ctrl-R searches it | [atuin](features/atuin.md) | `t/02-rakudo/rak/031-*`, `032-*` |
 | irak TAB completes selectors and `->` methods through fzf | [completion](features/completion.md), ADR 0008 | `t/02-rakudo/rak/033-*` |

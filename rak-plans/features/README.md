@@ -25,7 +25,7 @@ and its status line says which.
 | [Commands](commands.md) | Running routines and external commands: `$?`, `cd`, `type`. | WIP |
 | [Dotty subscripts](dotty-subscripts.md) | Subscripts without brackets: `%h.users.1.name`, `->meth`. | WIP |
 | [The formatter](formatter.md) | A lone `.` shows its input as JSON. | WIP, NEEDSPEC |
-| [Highlighting](../highlight.md) | Coloring rak code by what each word denotes, in irak and the terminal cheat sheet. | WIP, NEEDSPEC |
+| [Highlighting](highlight.md) | Coloring rak code by what each word denotes, in irak and the terminal cheat sheet. | WIP, NEEDSPEC |
 | [Indentation](indentation.md) | Indentation in place of braces. | PLANNED 0.4, NEEDSPEC |
 | [irak feedback](irak-feedback.md) | In TEM, the stages and expr lines under the submission being typed. | TBD, NEEDSPEC |
 | [irak history](irak-history.md) | `!n` and `!!n` re-run a submission and recall its value; history examples. | WIP |

@@ -37,7 +37,7 @@ The per-feature status and one-line definitions are in
 - [Command palette](features/palette.md): `Alt-x` opens irak's own actions: history
   examples, help sections, the irak language.
 - [atuin](features/atuin.md): record irak submissions in atuin, and import its history.
-- [Highlighting](highlight.md): coloring rak code by what each word denotes, in irak
+- [Highlighting](features/highlight.md): coloring rak code by what each word denotes, in irak
   and in the terminal cheat sheet.
 - [Commands](features/commands.md): running routines and external commands, `$?`, `cd`, `type`.
 - [Pipelines](features/pipelines.md): Unix and jq-style pipes, mixed; `$?` and `@?`.

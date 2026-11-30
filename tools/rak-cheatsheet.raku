@@ -1,5 +1,5 @@
 # Render rak-docs/CHEATSHEET.md for the terminal, with its rak code
-# highlighted as irak highlights it (rak-plans/highlight.md).
+# highlighted as irak highlights it (rak-plans/features/highlight.md).
 #
 #   ./rak tools/rak-cheatsheet.raku rak-docs/CHEATSHEET.md > rak-docs/CHEATSHEET.ans
 #   less -R rak-docs/CHEATSHEET.ans

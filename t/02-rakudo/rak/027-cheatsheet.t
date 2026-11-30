@@ -1,6 +1,6 @@
 use Test;
 
-# The terminal cheat sheet (rak-plans/highlight.md): rak-docs/CHEATSHEET.ans is
+# The terminal cheat sheet (rak-plans/features/highlight.md): rak-docs/CHEATSHEET.ans is
 # generated from rak-docs/CHEATSHEET.md by tools/rak-cheatsheet.raku, with
 # its rak code highlighted as irak highlights it.
 

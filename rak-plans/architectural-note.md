@@ -105,7 +105,7 @@ nqp#882 and MoarVM#2087).
     `$XDG_CONFIG_HOME/rak/init.rak` ([startup file](features/startup-file.md));
   - `!n` / `!!n` recall ([irak history](features/irak-history.md));
   - paging ([paging](features/paging.md));
-  - input-line highlighting ([highlight](highlight.md));
+  - input-line highlighting ([highlight](features/highlight.md));
   - `@*IWEB`;
   - OSC 133 prompt marks;
   - multi-line input that keeps reading while the code is incomplete.

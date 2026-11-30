@@ -27,7 +27,7 @@ stresstest: @for_backends(@backend_prefix@-stresstest$(HARNESS_TYPE) )@
 quicktest:  @for_backends(@backend_prefix@-quicktest$(HARNESS_TYPE) )@
 rak-test:   @for_backends(@backend_prefix@-rak-test )@
 
-# The terminal cheat sheet (rak-plans/highlight.md), regenerated from
+# The terminal cheat sheet (rak-plans/features/highlight.md), regenerated from
 # rak-docs/CHEATSHEET.md with its rak code highlighted. Read it with
 # `less -R rak-docs/CHEATSHEET.ans`.
 rak-cheatsheet: all

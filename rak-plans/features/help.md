@@ -70,5 +70,6 @@ my $a; $a = 1        cursor on the second $
   `$x` of `BEGIN $x`. No regex stands in for the grammar. Why and what this
   cannot know: [ADR 0013](../../docs/adr/0013-the-tentative-parse.md), which
   supersedes [ADR 0012](../../docs/adr/0012-cursor-path-falls-back-to-token-rules.md).
-- The [expr line](../../GLOSSARY.md#expr-line) is meant to show the cursor path
-  too, later.
+- The [expr line](../../GLOSSARY.md#expr-line) shows the same path, from the root,
+  each rule name in the color of what it parses
+  ([highlighting](highlight.md#the-expr-line)).

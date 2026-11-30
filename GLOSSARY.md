@@ -202,7 +202,8 @@ edited, and under the one running.
 
 <a id="expr-line"></a>**expr line**:
 In TEM, the line under the stages line that tells what the token under the cursor is and
-what it resolves to: a naked string, a routine, an external command, an alias, ….
+what it resolves to: a naked string, a routine, an external command, an alias, …. It
+shows the cursor path from the root down to that token.
 _Avoid_: token line.
 
 <a id="cursor-path"></a>**cursor path**:
