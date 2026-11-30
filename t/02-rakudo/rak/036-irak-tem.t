@@ -4,7 +4,7 @@ use Test;
 # input on a screen of rows, which these tests compare as text, and a real
 # session in TEM leaves its plain copy in the scrollback.
 
-plan 12;
+plan 15;
 
 sub transcript() {
     my $t = REPL::Transcript.new;
@@ -52,8 +52,8 @@ subtest 'a failed submission has a red prompt' => {
 subtest 'folding' => {
     my $tem = REPL::TEM.new(:transcript(transcript), :rows(40), :cols(30));
     $tem.begin(:prompt('[1] > '));
-    keys $tem, 'Alt-CursorUp';
-    is $tem.focus, 'transcript', 'Alt-↑ selects';
+    keys $tem, 'Alt-k';
+    is $tem.focus, 'transcript', 'Alt-k selects';
     is $tem.selected, 2, 'the last submission';
     keys $tem, 'Ctrl-I';
     like $tem.text, / 'line 30' \n '[1] >' /, 'Tab expands';
@@ -67,6 +67,37 @@ subtest 'folding' => {
     nok $tem.selected.defined, 'with no selection';
 }
 
+subtest 'keys and bindings' => {
+    my $tem = REPL::TEM.new(:transcript(transcript), :rows(40), :cols(30));
+    $tem.begin(:prompt('[1] > '));
+    keys $tem, 'Alt-o';
+    is $tem.take-page, (1..30).map({ "line $_\n" }).join, 'Alt-o pages the last output';
+    keys $tem, 'Shift-PageUp';
+    is $tem.selected, 2, 'Shift-PgUp selects';
+    keys $tem, 'k', 'p';
+    is $tem.take-page, "Died\n", 'p pages the selected one';
+    keys $tem, 'Escape';
+
+    $tem.bind: %(input => %(transcript => ['alt+u', 'shift+pgdown']),
+                 transcript => %(pager => ['ctrl+g'], fold => ['enter']));
+    keys $tem, 'Alt-k';
+    is $tem.focus, 'input', 'a bound action loses its default keys';
+    keys $tem, 'Shift-PageDown';
+    is $tem.focus, 'transcript', 'tuios names: shift+pgdown';
+    keys $tem, 'Escape', 'Alt-u', 'Ctrl-G';
+    ok $tem.take-page, 'alt+u, ctrl+g';
+    keys $tem, 'Ctrl-M';
+    like $tem.text, / 'line 30' \n '[1] >' /, 'enter';
+    keys $tem, 'o';
+    is $tem.focus, 'input', 'an unbound key types';
+    is $tem.buffer, 'o', 'into the input';
+
+    throws-like { $tem.bind: %(input => %(paste => ['alt+v'])) }, Exception,
+      message => /'no action'/, 'an unknown action';
+    throws-like { $tem.bind: %(input => %(pager => ['hyper+v'])) }, Exception,
+      message => /'unknown modifier'/, 'an unknown modifier';
+}
+
 subtest 'scrolling' => {
     my $tem = REPL::TEM.new(:transcript(transcript), :rows(5), :cols(30));
     $tem.begin(:prompt('[1] > '));
@@ -76,7 +107,7 @@ subtest 'scrolling' => {
     is $tem.text.lines.tail, ' ↓ 4 more rows', 'the bottom row says what is below';
     keys $tem, 'PageDown';
     is $tem.text.lines.tail, '[1] >', 'PageDown';
-    keys $tem, 'Alt-CursorUp', 'k', 'k';
+    keys $tem, 'Alt-k', 'k', 'k';
     is $tem.text.lines.head, '[0] > say "hi"', 'the selection comes into view';
 }
 
@@ -160,7 +191,7 @@ subtest 'the mouse, and copying' => {
     keys $tem, 'Alt-y';
     is $tem.take-copy, (1..30).map({ "line $_\n" }).join, 'Alt-y copies the last output';
     nok $tem.take-copy.defined, 'once';
-    keys $tem, 'Alt-CursorUp', 'k', 'y';
+    keys $tem, 'Alt-k', 'k', 'y';
     is $tem.take-copy, "Died\n", 'y, the selected one, without its colors';
     ok $tem.mouse, 'the mouse is on';
     keys $tem, 'Alt-m';
@@ -237,6 +268,56 @@ subtest 'the status line' => {
     my $running = REPL::TEM.new(:transcript($t), :status({ %status.Map }), :!color,
       :rows(8), :cols(50));
     like $running.text.lines.tail, / '[0] · running 0s' $ /, 'how long the running one has run';
+    %status<interrupts> = 1;
+    like $running.text.lines.tail, / '[0] · stopping' $ /, 'after ^C, stopping';
+    %status<interrupts> = 2;
+    like $running.text.lines.tail, / '^C again to quit irak' $ /, 'then a warning';
+    %status<interrupts>:delete;
+}
+
+subtest 'the counts line of a running submission' => {
+    sub stage($from, $to, $syntax, $in, $out) {
+        Map.new: 'from', $from, 'to', $to, 'syntax', $syntax, 'in', $in, 'out', $out
+    }
+    sub count($count, $running, $unknown) {
+        Map.new: 'count', $count, 'running', $running, 'unknown', $unknown
+    }
+    # `- ` is the topic prefix: the compiled code, whose offsets key the
+    # counts, starts after it
+    my @stages = stage(2, 6, 'shell', '', 'bytes'), stage(9, 13, 'shell', 'bytes', 'bytes'),
+      stage(16, 25, 'plain', 'lines', '?'), stage(28, 35, 'plain', 'values', '?');
+    @stages = @stages.map({ Map.new: (|$_, 'key', .<from> - 2) });
+    my %counts = '0' => count(0, False, True), '7' => count(48211, True, False),
+      '14' => count(12, True, False);
+    my %status = cwd => '/', stages => @stages.List, counts => %counts.Map;
+    my $t = REPL::Transcript.new;
+    $t.start(:prompt('[0] > '), :source('- ls x | ^cat | ->grep(/a/) | ->elems'));
+    $t.output("out\n");
+    my $tem = REPL::TEM.new(:transcript($t), :status({ %status.Map }), :!color,
+      :rows(12), :cols(60));
+    my @lines = $tem.text.lines;
+    my $at = @lines.first(*.starts-with('[0] >'), :k);
+    is @lines[$at + 1], '        bytes ‾b b‾‾ _lines → ?_ values ?',
+      'under the running submission, its stages line';
+    is @lines[$at + 2], '        ‾‾?‾‾ 48211═ ════12═════ ________',
+      'then the counts line: ? for a pipe, ═ while running, empty not started';
+    is @lines[$at + 3], 'out', 'then the output';
+    %counts<7> = count(1234567, True, False);
+    %status<counts> = %counts.Map;
+    like $tem.text.lines[$at + 2], / '═1M═' /, 'a count that does not fit is shortened';
+    like @lines.tail, / '[0] · running 0s' $ /,
+      'the status line stays alone at the bottom';
+    my $color = REPL::TEM.new(:transcript($t), :status({ %status.Map }),
+      :rows(12), :cols(60));
+    like $color.frame<rows>[$at + 2], / "\e[33m──" /, 'running in yellow';
+    $tem.rows = 11;
+    unlike $tem.text, / '══' /, 'not on a screen of fewer than 12 rows';
+    $tem.rows = 12;
+    %status<stages> = %status<stages>.head(1).List;
+    unlike $tem.text, / '?' /, 'nor for a single stage';
+    $t.finish(0);
+    $tem.begin(:prompt('[1] > '));
+    unlike $tem.text, / '1M' /, 'nor once the submission ended';
 }
 
 subtest 'a session in TEM' => {
@@ -294,4 +375,35 @@ subtest '`tem` turns TEM on and off' => {
     my @entries = Rakudo::Internals::JSON.from-json($json.slurp);
     is @entries.map(*<output>).join, "before\nirak: TEM on\ninside\nirak: TEM off\nafter\n",
       'the transcript has the whole session';
+}
+
+subtest 'the irak config file' => {
+    my $rak = $*PROGRAM.absolute.IO.parent(4).add('rak');
+    my $config = $*TMPDIR.add("irak-tem-config-{$*PID}");
+    $config.add('rak').mkdir;
+    LEAVE { try .unlink for $config.add('rak').dir; try $config.add('rak').rmdir; try $config.rmdir }
+    my sub session(Str:D $toml) {
+        $config.add('rak/irak.toml').spurt: $toml;
+        my $keys = 'sleep 4; printf \'say $_ for 1..6\r\'; sleep 2; printf \'\004\'; sleep 1';
+        my $p = run 'sh', '-c', "($keys) | timeout 60 script -qec '$rak' /dev/null",
+          :out, :err, :env(%*ENV, IRAK_TEM => 1, RAK_PAGER => '', XDG_CONFIG_HOME => ~$config);
+        my $screen = $p.out.slurp(:close);
+        $p.err.slurp(:close);
+        $screen
+    }
+    my sub plain($s) { $s.subst(/ \e '[' <[0..9;?]>* <[a..zA..Z]> /, '', :g).subst("\r", '', :g) }
+    # what TEM leaves in the scrollback, after its screen
+    my sub left(Str:D $toml) { plain session($toml).split("\e[?1049l").tail }
+    is left("fold = 3\nleave = 'folded'\n"), q:to/END/, 'leave folded, fold 3';
+        [0] > say $_ for 1..6
+        1
+        2
+        3
+        … 3 more lines
+        END
+    is left("leave = 'none'\n"), '', 'leave none';
+    like plain(session("fold = -1\nleave = 'all'\ncount-pipes = 1\nbogus = true\n")),
+      / 'fold must be' .* 'leave must be' .* 'count-pipes must be true or false' .*
+        'unknown setting bogus' .* '[0] > say $_ for 1..6' \n 1 \n /,
+      'wrong settings are noted, and left out';
 }

@@ -72,6 +72,25 @@ sub print-topic() {
 # Provide the functionality of '-n' and '-p'. Returns a 2-element list of the
 # wrapping statement list and the per-line loop body block; the caller hoists
 # the body's declarations after begin time (see hoist-loop-body-declarations).
+# `-> $_ is copy { $ast; $_ }`: a per-line stage's body.
+sub rak-per-line-block($ast) {
+    Nodify('PointyBlock').new(
+      signature => Nodify('Signature').new(
+        parameters => [Nodify('Parameter').new(
+          target => Nodify('ParameterTarget::Var').new(name => '$_'),
+          traits => [Nodify('Trait::Is').new(
+            name => Nodify('Name').from-identifier('copy')
+          )]
+        )]
+      ),
+      body => Nodify('Blockoid').new(Nodify('StatementList').new(
+        Nodify('Statement::Expression').new(:expression($ast)),
+        Nodify('Statement::Expression').new(
+          :expression(Nodify('Var::Lexical').new('$_')))
+      ))
+    )
+}
+
 sub wrap-in-for-loop($ast) {
     my $body := Nodify('PointyBlock').new(
       signature => Nodify('Signature').new(
@@ -2099,7 +2118,9 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
     }
 
     # The call for a command; @extra are named arguments a pipeline adds.
-    method rak-command-ast($/, $capture, *@extra) {
+    # :stage, a pipeline stage's offset: an external command counts its
+    # output there while TEM runs the submission.
+    method rak-command-ast($/, $capture, *@extra, :$stage) {
         my $name    := $<path> ?? ~$<path> !! $<abs> ?? ~$<abs> !! ~$<identifier>;
         my $forced  := $<forced> || $<path> || $<abs> ?? 1 !! 0;
         my $tilde   := $<rak-tilde>;    # inside $<path>, captured at this level
@@ -2184,13 +2205,19 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
               $capture, rak-array(@aliases));
         }
         else {
-            $ast := rak-call('RAK-RUN-COMMAND',
+            my @stage;
+            nqp::push(@stage, Nodify('ColonPair::Value').new(:key('stage'),
+              :value(Nodify('IntLiteral').new($stage)))) if nqp::defined($stage);
+            return rak-call('RAK-RUN-COMMAND',
               nqp::isconcrete($tilde)
                 ?? Nodify('QuotedString').new(segments => [$tilde.ast,
                      Nodify('StrLiteral').new($*LITERALS.intern-Str(nqp::substr($name, nqp::chars(~$tilde))))])
-                !! Nodify('StrLiteral').new($name), $capture, |@args, |@redirs, |@extra);
+                !! Nodify('StrLiteral').new($name), $capture, |@args, |@redirs, |@extra, |@stage);
         }
-        $ast
+        # a rak routine or builtin counts its value
+        nqp::defined($stage)
+          ?? rak-call('RAK-COUNT', Nodify('IntLiteral').new($stage), $ast)
+          !! $ast
     }
 
     # `alias name=words` declares the lexical constant `RAK-ALIAS name`,
@@ -2281,17 +2308,22 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
         my @stages := $<rak-stage>;
         my $last   := nqp::elems(@stages) - 1;
         my $prev;
+        # While TEM runs a submission, each stage counts what it outputs,
+        # by its offset in the source (RAK-COUNT, :stage).
+        my sub counted($m, $ast) {
+            rak-call('RAK-COUNT', Nodify('IntLiteral').new($m.from), $ast)
+        }
         if $<load> {
-            $prev := rak-call('RAK-LOAD', $<load>.ast,
-              Nodify('StrLiteral').new('$'), Nodify('StrLiteral').new('$_'));
+            $prev := counted($<load>, rak-call('RAK-LOAD', $<load>.ast,
+              Nodify('StrLiteral').new('$'), Nodify('StrLiteral').new('$_')));
         }
         elsif $<rak-command> {
             $prev := self.rak-command-ast($<rak-command>,
               Nodify('IntLiteral').new($last < 0 ?? $*RAK-CAPTURE !! 1),
-              Nodify('ColonPair::True').new('piped'));
+              Nodify('ColonPair::True').new('piped'), :stage($<rak-command>.from));
         }
         else {
-            $prev := $<first>.ast;
+            $prev := counted($<first>, $<first>.ast);
         }
         my int $i := 0;
         for @stages -> $stage {
@@ -2300,7 +2332,8 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
                 my @extra := [Nodify('ColonPair::Value').new(:key('stdin'), :value($prev))];
                 nqp::push(@extra, Nodify('ColonPair::True').new('piped')) unless $final;
                 $prev := self.rak-command-ast($stage<rak-command>,
-                  Nodify('IntLiteral').new($final ?? $*RAK-CAPTURE !! 1), |@extra);
+                  Nodify('IntLiteral').new($final ?? $*RAK-CAPTURE !! 1), |@extra,
+                  :stage($stage<rak-command>.from));
             }
             else {
                 my $input := rak-call('RAK-PIPE-VALUE', $prev);
@@ -2348,6 +2381,13 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
                     elsif nqp::istype($ast, Nodify('Block')) {
                         $prev := rak-call('RAK-PIPE-CALL', $ast, $input);
                     }
+                    elsif nqp::istype($ast, Nodify('Substitution')) && !$ast.immutable
+                       || nqp::istype($ast, Nodify('Transliteration')) && $ast.destructive {
+                        # A per-line stage (docs/adr/0010): s/// or tr/// on
+                        # each line or value, which it outputs changed.
+                        $prev := rak-call('RAK-PIPE-EACH',
+                          rak-per-line-block($ast).to-begin-time($*R, $*CU.context), $input);
+                    }
                     else {                           # stage given input
                         $prev := Nodify('Circumfix::Parentheses').new(
                           Nodify('SemiList').new(
@@ -2357,6 +2397,7 @@ class Rak::Actions is HLL::Actions does Rak::CommonActions {
                                 Nodify('StatementModifier::Given').new($input)))));
                     }
                 }
+                $prev := counted($stage, $prev);
             }
             ++$i;
         }

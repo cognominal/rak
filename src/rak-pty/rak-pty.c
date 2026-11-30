@@ -12,6 +12,11 @@
  * mode and sends the keys to the pty, so ^C reaches the command as SIGINT.
  * irak does not read the terminal while a submission runs.
  *
+ * ^Z suspends irak, as a shell's job would be: unless the command reads its
+ * keys raw (vi, less), rak-pty stops it, gives the terminal its mode back
+ * and stops its own process group, irak's; on fg, it takes the keys again
+ * and lets the command go on.
+ *
  * -i keeps rak-pty's standard input as the command's (a file or a pipe):
  *    then only ^C, ^\ and ^Z are sent on, and the other keys are kept.
  * -e keeps rak-pty's standard error as the command's.
@@ -162,6 +167,28 @@ static void give_back(void) {
     write_all(1, out, o);
 }
 
+/* ^Z: whether the command takes it as a key, its pty's ISIG off */
+static int raw_command(int slave) {
+    struct termios t;
+    return tcgetattr(slave, &t) == 0 && !(t.c_lflag & ISIG);
+}
+
+/* Stops the command and irak's process group (irak leaves its screen on the
+ * SIGTSTP), until the shell's fg; then takes the keys again. */
+static void suspend(pid_t pid) {
+    kill(-pid, SIGSTOP);               /* its own session: SIGTSTP is dropped */
+    if (raw) tcsetattr(tty, TCSADRAIN, &saved);
+    kill(0, SIGTSTP);                  /* stops rak-pty too, until SIGCONT */
+    if (raw) {
+        struct termios t = saved;
+        cfmakeraw(&t);
+        t.c_oflag = saved.c_oflag;
+        tcsetattr(tty, TCSADRAIN, &t);
+    }
+    winch = 1;
+    kill(-pid, SIGCONT);
+}
+
 static void set_size(int master) {
     struct winsize ws;
     if (tty >= 0 && ioctl(tty, TIOCGWINSZ, &ws) == 0 && ws.ws_col)
@@ -274,14 +301,11 @@ int main(int argc, char **argv) {
         if (nfds > 1 && (fds[1].revents & POLLIN)) {
             char k[1024];
             ssize_t n = read(tty, k, sizeof k);
-            if (n > 0) {
-                if (!keep_in || full) write_all(master, k, (size_t)n);
-                else {
-                    for (ssize_t i = 0; i < n; i++)
-                        if (k[i] == 3 || k[i] == 28 || k[i] == 26)
-                            write_all(master, k + i, 1);
-                        else keep(k + i, 1);
-                }
+            for (ssize_t i = 0; i < n; i++) {
+                if (k[i] == 26 && !raw_command(slave)) suspend(pid);
+                else if (!keep_in || full || k[i] == 3 || k[i] == 28)
+                    write_all(master, k + i, 1);
+                else keep(k + i, 1);
             }
         }
         if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {

@@ -23,4 +23,5 @@ input, with `$_` set to it, and outputs `$_` after the change, as `sed` does. So
 
 - `S///` keeps the whole-input rule: it works on the input as one string.
 - A substitution meant for the whole input is written in a block: `{ S:g/\n/ /}`.
-- `tr///` has to parse as a stage; today `| tr/a/X/` is a syntax error.
+- `tr` or `TR` followed by a delimiter (`tr/a/X/`) is a transliteration, never a naked
+  string nor the `tr` command; `^tr` still runs the command.

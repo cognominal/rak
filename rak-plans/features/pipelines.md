@@ -55,7 +55,7 @@ A pipeline also works inside parentheses, where its value is used:
 A [stage](../../GLOSSARY.md#pipeline-stage) receives the whole upstream value, as with
 Raku's `==>`, not one value at a time as in jq. Per-value work is explicit, through
 `map` or `.[]`. A bare `s///` or `tr///` stage is the one exception, a
-[per-line stage](../../GLOSSARY.md#per-line-stage) (planned): it runs once per line or
+[per-line stage](../../GLOSSARY.md#per-line-stage): it runs once per line or
 value, sed-style, and outputs `$_` changed
 ([ADR 0010](../../docs/adr/0010-s-and-tr-stages-run-per-line.md)).
 

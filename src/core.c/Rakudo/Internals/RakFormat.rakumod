@@ -1050,8 +1050,10 @@ sub RAK-LOAD(Str() $target, Str:D $sigil, Str:D $name) is raw is implementation-
 
 # Commands (see rak-plans/features/commands.md). The value of a command run at
 # statement level is its Proc, which is not an error when sunk.
+my class Rakudo::Internals::RakStageCount { ... }
 my class Rakudo::Internals::RakProc is Proc {
     has $.emits is rw = 'lines';    # from the command catalog
+    has $.counter is rw;            # its stage's count, while TEM counts
     method sink(--> Nil) { }
 }
 
@@ -1095,6 +1097,106 @@ sub RAK-TERMINAL-RUNNER($runner --> Nil) is implementation-detail {
     $RAK-TERMINAL-RUNNER = $runner
 }
 
+# Stage counts (rak-plans/features/tem.md#decisions): while TEM runs a
+# submission, each pipeline stage counts the lines or values it outputs.
+# A count is keyed by the stage's offset in the submission's source, and
+# the runs of a stage add up. One counter per run: it counts without a
+# lock; the list of them takes one.
+my class Rakudo::Internals::RakStageCount is implementation-detail {
+    has int $.from;
+    has int $.count;
+    has Bool $.unknown is rw = False;  # a command's output to a command
+    has Bool $.done    is rw = False;
+    has $.proc is rw;                  # a command runs until it exits,
+    has Bool $.read is rw = False;     # or, when rak reads its output,
+                                       # until rak has read it all
+    method add(int $n = 1 --> Nil) { $!count = $!count + $n }
+    method running(--> Bool:D) {
+        return False if $!done;
+        return True  if $!read;
+        with $!proc {
+            my $finished := nqp::getattr(nqp::decont($_), Proc, '$!finished');
+            return nqp::isconcrete($finished) ?? $finished.status ~~ Planned !! True;
+        }
+        True
+    }
+}
+my $RAK-COUNTING    = False;
+my $RAK-COUNT-PIPES = False;
+my $RAK-COUNTS-LOCK = Lock.new;
+my %RAK-COUNTS;      # from => the counters of its runs
+my %RAK-COUNTED;     # from => what its finished runs counted
+my %RAK-UNKNOWN;     # from => a run fed a command, uncounted
+
+# TEM turns counting on as a submission starts and off once it ends.
+sub RAK-STAGE-COUNTING(Bool:D $on --> Nil) is implementation-detail {
+    $RAK-COUNTS-LOCK.protect: { %RAK-COUNTS = (); %RAK-COUNTED = (); %RAK-UNKNOWN = () } if $on;
+    $RAK-COUNTING = $on;
+}
+# The irak config file's count-pipes: a command's output to another
+# command goes through irak, which counts its lines.
+sub RAK-COUNT-PIPES(Bool:D $on --> Nil) is implementation-detail {
+    $RAK-COUNT-PIPES = $on
+}
+my sub rak-counter(Int $from, :$proc) {
+    return Nil unless $RAK-COUNTING && $from.defined;
+    my $c := Rakudo::Internals::RakStageCount.new(:$from, :$proc);
+    $RAK-COUNTS-LOCK.protect: { %RAK-COUNTS{$from}.push: $c };
+    $c
+}
+# By stage offset: count, running (a run has not ended) and unknown (a
+# command's output to a command, not counted).
+sub RAK-STAGE-COUNTS(--> Map:D) is implementation-detail {
+    $RAK-COUNTS-LOCK.protect: {
+        %RAK-COUNTS.kv.map(-> $from, @runs {
+            # A run has ended when it is done, or when a later run of the
+            # stage started (its output was not read to the end); it is
+            # then kept as its count.
+            my @live = @runs.tail.running ?? @runs.tail !! ();
+            %RAK-UNKNOWN{$from} = True if @runs.first(*.unknown);
+            if @live < @runs {
+                %RAK-COUNTED{$from} += @runs.grep({ !@live || $_ !=== @live[0] }).map(*.count).sum;
+                @runs = @live;
+            }
+            $from => Map.new: (
+              :count((%RAK-COUNTED{$from} // 0) + @live.map(*.count).sum),
+              :running(so @live),
+              :unknown(so %RAK-UNKNOWN{$from}));
+        }).Map
+    }
+}
+my class RakCounting does Iterator {
+    has $.iter;
+    has $.counter;
+    method pull-one() is raw {
+        my \x := $!iter.pull-one;
+        nqp::eqaddr(x, IterationEnd) ?? ($!counter.done = True) !! $!counter.add;
+        x
+    }
+    method is-lazy() { $!iter.is-lazy }
+}
+# A stage's output, counted: a Seq as it is pulled, a list by its
+# elements, any other value as one.
+my sub rak-counted($c, Mu \v) is raw {
+    return v unless $c.defined;
+    if nqp::istype(v, Failure) { $c.done = True; return v }
+    if nqp::istype(v, Seq) {
+        $c.read = True;
+        return Seq.new(RakCounting.new(:iter(v.iterator), :counter($c)))
+    }
+    if nqp::istype(v, Rakudo::Internals::RakProc) {
+        $c.unknown = True;
+        $c.proc    = v;
+        return v;
+    }
+    $c.add(nqp::isconcrete(v) && nqp::istype(v, Positional) && !v.is-lazy ?? v.elems !! 1);
+    $c.done = True;
+    v
+}
+sub RAK-COUNT(Int:D $from, Mu \v) is raw is implementation-detail {
+    $RAK-COUNTING ?? rak-counted(rak-counter($from), v) !! v
+}
+
 sub RAK-COMMAND-EXISTS(Str:D $name --> Bool:D) {
     my &runnable = { .x && .f };
     return runnable($name.IO) if $name.contains('/');
@@ -1105,7 +1207,7 @@ sub RAK-COMMAND-EXISTS(Str:D $name --> Bool:D) {
 # arguments. With $capture, standard output is captured and returned as a Str.
 sub RAK-RUN-COMMAND(Str:D $name, $capture is copy, *@args,
   :$out is copy, :$append, :$in is copy, :$err is copy, :$merge,
-  Mu :$stdin is raw = Rakudo::Internals::RakNoStdin, :$piped
+  Mu :$stdin is raw = Rakudo::Internals::RakNoStdin, :$piped, Int :$stage
 ) is implementation-detail {
     X::Rak::Command::NotFound.new(:$name).throw unless RAK-COMMAND-EXISTS($name);
     # In a pipeline (see rak-plans/features/pipelines.md), :stdin is the previous
@@ -1113,6 +1215,12 @@ sub RAK-RUN-COMMAND(Str:D $name, $capture is copy, *@args,
     # value, and RAK-PIPE-END waits for it.
     my @open;
     my $feed := nqp::not_i(nqp::eqaddr($stdin, Rakudo::Internals::RakNoStdin));
+    # Fed by a command: with count-pipes, its output goes through irak,
+    # which counts it; else the pipe has no count.
+    my $by-command := $feed && nqp::istype($stdin, Rakudo::Internals::RakProc);
+    my $relay := $by-command && !$in.defined && $RAK-COUNTING && $RAK-COUNT-PIPES;
+    .unknown = True with $by-command && !$relay ?? $stdin.counter !! Nil;
+    my $counter := rak-counter($stage);
     # A URL target: the output is captured, then POSTed as JSON.
     my $url;
     for ($append, $in, $err) -> $t {
@@ -1128,7 +1236,7 @@ sub RAK-RUN-COMMAND(Str:D $name, $capture is copy, *@args,
     $out = $out.defined    ?? open(~$out, :w)    !! Nil;
     $out = open(~$append, :a) if $append.defined;
     $in  = $in.defined     ?? open(~$in, :r)
-        !! $feed && nqp::istype($stdin, Rakudo::Internals::RakProc)
+        !! $by-command && !$relay
                            ?? $stdin.out
         !! $feed           ?? True
         !! '-';
@@ -1141,12 +1249,29 @@ sub RAK-RUN-COMMAND(Str:D $name, $capture is copy, *@args,
     # it is encoded now, so that a value it cannot read is an error before
     # it runs.
     my %caps = Rakudo::Internals::RakCatalog.caps($name, @args);
-    my $text := $feed && $in ~~ Bool
+    my $text := $relay
+      ?? do {
+             %RAK-PIPE-READ{$stdin.WHICH} = True;
+             # in blocks, as they come: a write per line would be slow
+             my $c   := $stdin.counter;
+             my $out := $stdin.out;
+             .read = True with $c;
+             gather {
+                 while $out.read(65536) -> $block {
+                     last unless $block;
+                     .add($block.decode('latin-1').indices("\n").elems) with $c;
+                     take $block;
+                 }
+                 .done = True with $c;
+             }
+         }
+      !! $feed && $in ~~ Bool
       ?? RAK-PIPE-TEXT($stdin, $name, %caps<reads>) !! Nil;
     if $RAK-TERMINAL-RUNNER.defined && nqp::istype($out, Str) && $out eq '-' {
         my $status := nqp::istype($in, Bool)
-          ?? $RAK-TERMINAL-RUNNER(($name, |@args.map(*.Str)).List, :in('-'), :$err, :$text)
-          !! $RAK-TERMINAL-RUNNER(($name, |@args.map(*.Str)).List, :$in, :$err);
+          ?? $RAK-TERMINAL-RUNNER(($name, |@args.map(*.Str)).List, :in('-'), :$err, :$text, :$counter)
+          !! $RAK-TERMINAL-RUNNER(($name, |@args.map(*.Str)).List, :$in, :$err, :$counter);
+        .done = True with $counter;
         with $status {
             my $proc := Rakudo::Internals::RakProc.new(
               :exitcode($status +> 8), :signal($status +& 0xFF),
@@ -1163,6 +1288,11 @@ sub RAK-RUN-COMMAND(Str:D $name, $capture is copy, *@args,
     my $proc := Rakudo::Internals::RakProc.new(:$in, :$out, :$err, :merge(?$merge));
     $proc.emits = %caps<emits>;
     $proc.spawn($name, |@args.map(*.Str), :cwd($*CWD));
+    with $counter {
+        .proc = $proc;
+        $proc.counter = $_ if $piped;
+        .unknown = True if !$piped && !($capture && $out ~~ Bool);
+    }
     # Fed by a command: when this one exits, the writer gets the SIGPIPE a
     # kernel pipe would give it (rakudo keeps the pipe's read end open).
     nqp::getattr($proc, Proc, '$!finished').then({ RAK-SIGPIPE($stdin) })
@@ -1172,13 +1302,17 @@ sub RAK-RUN-COMMAND(Str:D $name, $capture is copy, *@args,
     if $feed && $in ~~ Bool {
         start {
             CATCH { default { } }      # the reader went away: stop writing
-            $proc.in.print($_) for $text;
+            nqp::istype($_, Blob) ?? $proc.in.write($_) !! $proc.in.print($_) for $text;
             $proc.in.close;
         }
     }
     return $proc if $piped;
     my $result := $capture && $out ~~ Bool ?? $proc.out.slurp(:close) !! $proc;
     $proc.exitcode;               # waits for the child
+    with $counter {
+        .add($result.lines.elems) if nqp::istype($result, Str);
+        .done = True;
+    }
     .close for @open;
     $RAK-STATUS = $proc;
     $RAK-STATUSES = ($proc,);
@@ -1274,24 +1408,40 @@ sub RAK-CAT-FORMAT(Mu \v) is implementation-detail {
     $format
 }
 
+# A pipeline's values, checking for ^C at each: what `.cache.eager` gave.
+my class RakInterruptible does Iterator {
+    has $.iter;
+    method pull-one() is raw { RAK-INTERRUPT-CHECK(); $!iter.pull-one }
+    method is-lazy() { $!iter.is-lazy }
+}
+my sub rak-interruptible(Mu \v) is raw {
+    nqp::istype(v, Seq)
+      ?? Seq.new(RakInterruptible.new(:iter(v.iterator)))
+      !! v
+}
+my sub rak-pipe-values(Seq:D \seq) { rak-interruptible(seq).cache.eager }
+
 # A rak stage's input: a piped command's output becomes its lines, unless it
 # is `cat f.yaml` (or another format); `:raw` keeps the lines for a decode
 # stage.
 # With :reads, a stage that reads a format (`is reads<yaml>`) decodes a
 # command that emits lines in the first of them it can decode.
 sub RAK-PIPE-VALUE(Mu \v, :$raw, :$reads) is raw is implementation-detail {
+    rak-interruptible(rak-pipe-value(v, :$raw, :$reads))
+}
+my sub rak-pipe-value(Mu \v, :$raw, :$reads) is raw {
     if nqp::istype(v, Rakudo::Internals::RakProc) {
         %RAK-PIPE-READ{v.WHICH} = True;
-        return v.out.lines if $raw;
+        return rak-counted(v.counter, v.out.lines) if $raw;
         my $cat := RAK-CAT-FORMAT(v);
         if !$cat && $reads && v.emits eq 'lines'
           && $reads.first({ $_ eq 'yaml' || $_ eq 'json' || $_ eq 'jsonl' }) -> $format {
             v.emits = $format;
         }
-        $cat
+        rak-counted(v.counter, $cat
           ?? Rakudo::Internals::RakFormat.decode($cat,
                v.out.slurp(:close), v.command[1].Str)
-          !! RAK-PIPE-DECODE(v)
+          !! RAK-PIPE-DECODE(v))
     }
     else { v<> }
 }
@@ -1369,7 +1519,32 @@ sub RAK-REDIRECT-FORMATTED(Mu \r) is raw is implementation-detail {
     else { r }
 }
 
-sub RAK-PIPE-CALL(&stage, Mu \v) is raw is implementation-detail { stage(v) }
+# ^C while an irak submission runs (rak-plans/features/tem.md): MoarVM
+# cannot stop a running thread, so rak code stops where it checks this
+# flag: between pipeline stages, and at each value a pipeline yields.
+my class X::Interrupted is Exception {
+    method message(--> Str:D) { 'interrupted' }
+}
+my int $RAK-INTERRUPTS;
+sub RAK-INTERRUPT(Int:D $n --> Nil) is implementation-detail { $RAK-INTERRUPTS = $n }
+sub RAK-INTERRUPTED(--> Int:D) is implementation-detail { $RAK-INTERRUPTS }
+sub RAK-INTERRUPT-CHECK(--> Nil) is implementation-detail {
+    X::Interrupted.new.throw if $RAK-INTERRUPTS;
+}
+
+# A per-line stage, a bare s/// or tr/// (docs/adr/0010): &change gets a
+# copy of each line or value of the input, and gives it back changed. A
+# string's lines are its own.
+sub RAK-PIPE-EACH(&change, Mu \v) is implementation-detail {
+    RAK-INTERRUPT-CHECK;
+    (nqp::istype(v, Str) ?? v.lines
+      !! nqp::istype(v, Iterable) ?? v !! (v,)).map(&change)
+}
+
+sub RAK-PIPE-CALL(&stage, Mu \v) is raw is implementation-detail {
+    RAK-INTERRUPT-CHECK;
+    stage(v)
+}
 
 # The text of a `to-yaml`, `to-json`, `to-jsonl` or `to-text` stage: a Str,
 # which a command gets verbatim (rak-plans/features/pipelines.md).
@@ -1475,7 +1650,7 @@ sub RAK-SIGPIPE(Mu \p --> Nil) is implementation-detail {
 # for, and $? is the first that failed, else the last. A command whose output
 # a rak stage stopped reading gets SIGPIPE, which is not a failure.
 sub RAK-PIPE-END(Mu \v) is raw is implementation-detail {
-    my \value := nqp::istype(v, Seq) ?? v.cache.eager !! v<>;
+    my \value := nqp::istype(v, Seq) ?? rak-pipe-values(v) !! v<>;
     my @procs = @RAK-PIPE-PROCS;
     my %read  = %RAK-PIPE-READ;
     @RAK-PIPE-PROCS = ();

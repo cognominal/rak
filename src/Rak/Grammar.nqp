@@ -2335,7 +2335,7 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
     token rak-command {
         [
         | '^' <identifier> $<forced>=<?>
-        | <identifier> <!before '('>
+        | <identifier> {} <!rak-tr-quote(~$<identifier>)> <!before '('>
           <?{ self.rak-is-command(~$<identifier>) }>
           # A path: `./x`, `../x`, `~/x`, `~name/x`, or `/x` naming a file
           # (else `/x/` stays a regex).
@@ -2438,8 +2438,13 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
         || '->' <.identifier>
         || '{'
         || [ 'from-' | 'to-' ] <[a..z]>
-        || <identifier> <!before <[\w\-'(]>> <?{ self.rak-is-command(~$<identifier>) }>
+        || <identifier> {} <!rak-tr-quote(~$<identifier>)> <!before <[\w\-'(]>> <?{ self.rak-is-command(~$<identifier>) }>
     }
+
+    # After the identifier $id: `tr` or `TR` opening a transliteration,
+    # `tr/a/b/`, which is neither a naked string nor the tr command (`^tr`
+    # runs that).
+    token rak-tr-quote($id) { <?{ $id eq 'tr' || $id eq 'TR' }> <[/!|#,{\[]> }
 
     token rak-stage {
         || $<decode>=['from-jsonl' | 'from-json' | 'from-yaml'] <!before <[\w\-']>>
@@ -4173,7 +4178,7 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
     # known name (a declared lexical / setting routine like say or print).
     token term:sym<rak-string> {
         <?{ $*RAK-SEMANTICS }>
-        <identifier>
+        <identifier> {} <!rak-tr-quote(~$<identifier>)>
         <!before '('>
         <?{ !$*R.is-identifier-known(~$<identifier>) }>
         {}
@@ -4190,7 +4195,7 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
         <?before <.rak-naked-word>>
     }
     token rak-naked-word {
-        <identifier>
+        <identifier> {} <!rak-tr-quote(~$<identifier>)>
         <!before '('>
         <?{ !$*R.is-identifier-known(~$<identifier>) }>
     }

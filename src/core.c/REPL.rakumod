@@ -647,6 +647,8 @@ do {
         has Bool $!tem-full = False;    # a full-screen program has the terminal
         has $!tem-pty;                  # rak-pty, or '' when there is none
         has Int $!tem-from = 0;         # the first submission TEM drew
+        has     $!tem-stages = ();   # the running submission's stages
+        has Str $!tem-leave = 'full';   # what TEM leaves in the scrollback
         has $!tem-err;                  # $*ERR and the OSC 133 setting
         has Bool $!tem-osc133;          #   from before TEM
         # irak: rak's config and state folders were looked at this session.
@@ -1100,7 +1102,8 @@ do {
 
         # With :!declare, the text is only colored, never rewritten (the
         # highlighted cheat sheet shows its examples as written).
-        method irak-feedback(Str() $submission, Int() :$from = 0, Bool:D :$declare = True --> Map:D) {
+        method irak-feedback(Str() $submission, Int() :$from = 0, Bool:D :$declare = True,
+                             Bool:D :$nested = False --> Map:D) {
             my str $text = $submission;
             my @hidden;          # undeclared, declared only for the analysis
             my Mu $match := Nil;
@@ -1174,7 +1177,7 @@ do {
               :$incomplete,
               :parsed(so nqp::isconcrete($match)),
               :stages(nqp::isconcrete($match)
-                ?? self!irak-stages($match, $prefix)
+                ?? self!irak-stages($match, $prefix, :$nested)
                 !! irak-text-stages($text)),
               :error($error.defined ?? irak-error($error, $prefix) !! Nil),
             )
@@ -1193,8 +1196,10 @@ do {
         # the pipeline stages of each statement of the parse, as Maps of from,
         # to (offsets in the text), syntax (shell or plain), in and out
         # (bytes, lines, values, a format, table or ?; in is '' for a stage
-        # that reads nothing). A statement that is no pipeline is one stage.
-        method !irak-stages(Mu $root, int $prefix --> List:D) {
+        # that reads nothing). A statement that is no pipeline is one stage;
+        # with :nested, it is none, and the pipelines inside it (in parens, in
+        # its blocks) give theirs, as TEM's counts want.
+        method !irak-stages(Mu $root, int $prefix, Bool:D :$nested = False --> List:D) {
             my @stages;
             my %seen;
             my sub stage(Mu $node, Str:D $key, Bool:D $first) {
@@ -1242,7 +1247,7 @@ do {
                         stage(.value, 'rak-command', True);
                         return;
                     }
-                    unless @children.first(*.key eq 'rak-pipeline') {
+                    unless $nested || @children.first(*.key eq 'rak-pipeline') {
                         # a plain statement; its blocks are not stages
                         stage($node, 'statement', True) if $node.Str.trim;
                         return;
@@ -1402,9 +1407,14 @@ do {
         # irak feedback in TEM: the feedback of the input $buffer, and the
         # expr line for the cursor at $pos. Feedback never runs anything:
         # code that runs at compile time (BEGIN, use, …) is not parsed.
+        # Whether parsing $text could run code, so feedback must not parse it.
+        sub irak-runs-code(Str:D $text --> Bool:D) {
+            so $text ~~ / <!after <[\w\-]>> [ BEGIN | CHECK | use | need | require
+                          | constant | macro | EVAL ] <!before <[\w\-]>> /
+        }
+
         method irak-tem-feedback(Str:D $buffer, Int:D $pos --> Map:D) {
-            my %f = $buffer ~~ / <!after <[\w\-]>> [ BEGIN | CHECK | use | need | require
-                                   | constant | macro | EVAL ] <!before <[\w\-]>> /
+            my %f = irak-runs-code($buffer)
               ?? Map.new: (:text($buffer), :spans(()), :stages(irak-text-stages($buffer)),
                            :error(Map.new: (:message('not parsed: it would run code'), :pos(Nil))))
               !! self.irak-feedback($buffer, :!declare);
@@ -1785,7 +1795,7 @@ do {
             signal(SIGINT).tap: {
                 # CTRL-c in the pager is the pager's
                 if $!tem {
-                    exit if $stopped++;
+                    self!tem-interrupt unless IrakPage.paging;
                 }
                 elsif !IrakPage.paging {
                     exit if $stopped++;
@@ -1876,6 +1886,7 @@ do {
                 last if $no-exit and $newcode and $newcode eq 'exit';
 
                 $stopped = 0;
+                RAK-INTERRUPT(0) if irak();
                 my $initial_out_position = $*OUT.tell;
                 $!osc133-bytes = 0;
                 my $status-before := RAK-STATUS();
@@ -2026,6 +2037,19 @@ do {
                 # atuin's duration is the run time of the submission's code:
                 # the last evaluation of a multi-line submission runs it.
                 my int $eval-start = nqp::time();
+                # TEM counts what each pipeline stage outputs, by its offset
+                # in $code: the stages line under the running submission.
+                if $!tem {
+                    # the stages of its pipelines at any depth, for the counts
+                    # placed in the source as the transcript has it, with
+                    # its topic prefix; the counts go by the compiled offset
+                    my $shift = ($topic-prefix // '').chars;
+                    $!tem-stages = (irak-runs-code($code) ?? ()
+                      !! (try self.irak-feedback($code, :!declare, :nested)<stages>) // ())
+                      .map({ Map.new: (|$_, :key(.<from>), :from(.<from> + $shift), :to(.<to> + $shift)) })
+                      .List;
+                    RAK-STAGE-COUNTING(True);
+                }
                 my $output is default(Nil) = do {
                     # an escaping exception is reported on the terminal
                     CATCH { default { $page.end if $page; .rethrow } }
@@ -2042,6 +2066,8 @@ do {
                       |%adverbs)
                 }
                 my int $eval-ns = nqp::time() - $eval-start;
+                RAK-STAGE-COUNTING(False);
+                $!tem-stages = ();
 
                 if self.input-incomplete($output) {
                     .end with $page;
@@ -2193,6 +2219,8 @@ do {
                 # D's status: a failed command's exit status, else 1 when
                 # the submission threw or returned an unhandled Failure.
                 my int $status = $command-exit || ($failed ?? 1 !! 0);
+                # ^C in TEM, as a shell gives a command SIGINT killed
+                $status = 130 if irak() && RAK-INTERRUPTED();
                 self!osc133-done($status);
                 $!irak-failed = $status != 0;
                 self!atuin-record($topic-prefix ~ $code.chomp, $status, $eval-ns);
@@ -2299,8 +2327,15 @@ do {
                 # output that arrives while a submission runs
                 $!transcript.events.tap: { self!tem-later };
                 signal(SIGWINCH).tap: { self!tem-resize; self!tem-draw };
-                # the status line counts the seconds a submission runs
-                Supply.interval(1).tap: { self!tem-later };
+                # the status line counts the seconds a submission runs, the
+                # stages line what its stages output
+                Supply.interval(0.25).tap: { self!tem-later };
+                # ^\ is a harder ^C, the commands get SIGQUIT from the
+                # terminal; irak itself never dumps core. ^Z suspends irak.
+                signal(SIGQUIT).tap: { self!tem-interrupt if $!tem };
+                signal(SIGTSTP).tap: {
+                    $!tem ?? self!tem-suspend !! run('kill', '-STOP', ~$*PID)
+                };
                 # `exit` leaves the alternate screen first
                 my &exit = &*EXIT;
                 PROCESS::<&EXIT> := -> $status { self!tem-stop; exit($status) };
@@ -2308,8 +2343,14 @@ do {
             # what TEM stops prints into the scrollback: the submissions
             # from now on, the earlier ones being there already
             $!tem-from = ($!transcript.entries.tail andthen .index + 1) // 0;
+            my %config := self!irak-config;
+            $!tem-leave = %config<leave> // 'full';
+            RAK-COUNT-PIPES(%config<count-pipes> // False);
             $!tem-lock.protect: {
                 $!tem = REPL::TEM.new(
+                  |(:fold($_) with %config<fold>),
+                  # NO_COLOR wins over the config file
+                  :color(!%*ENV<NO_COLOR> && (%config<color> // True)),
                   :$!transcript,
                   :history(self.?irak-history // []),
                   :value-text(-> Mu $value, $format, $width {
@@ -2317,18 +2358,24 @@ do {
                   }),
                   :complete(-> $line, $pos { self!tem-complete($line, $pos) }),
                   :feedback(-> $buffer, $pos { self.irak-tem-feedback($buffer, $pos) }),
-                  :status({ Map.new: (:cwd(~$*CWD), :branch(self!tem-branch(~$*CWD))) }),
+                  :status({ Map.new: (:cwd(~$*CWD), :branch(self!tem-branch(~$*CWD)),
+                                      :interrupts(RAK-INTERRUPTED()),
+                                      :stages($!tem-stages), :counts(RAK-STAGE-COUNTS())) }),
                   # atuin gets the terminal as fzf does
                   :search(-> $query {
                       self!tem-hand-over({ try self.irak-atuin-search($query) })
                   }));
+                with %config<keys> -> %keys {
+                    $!tem.bind(%keys);
+                    CATCH { default { note "irak: irak.toml: {.message}" } }
+                }
             }
             self!tem-resize;
             $!osc133-out.print: "\e[?1049h";
             $!osc133-out.flush;
             # external commands run on a pty, into the transcript
-            RAK-TERMINAL-RUNNER(-> @argv, :$in, :$err, Mu :$text {
-                self!tem-run(@argv, :$in, :$err, :$text)
+            RAK-TERMINAL-RUNNER(-> @argv, :$in, :$err, Mu :$text, :$counter {
+                self!tem-run(@argv, :$in, :$err, :$text, :$counter)
             }) if self!tem-pty;
             # TEM draws the transcript itself, so what is printed goes only
             # into it
@@ -2478,6 +2525,7 @@ do {
                     with $!tem.take-copy -> $text {
                         self!tem-copy($text);
                     }
+                    self!tem-suspend if $!tem.take-suspend;
                     self!tem-mouse($!tem.mouse);
                     if $r ~~ Str:D      { $result = $r; last }
                     elsif $r === False { last }
@@ -2487,6 +2535,41 @@ do {
             # what the submission prints shows below it at once
             self!tem-draw;
             $result
+        }
+
+        # ^C or ^\ while a submission runs (rak-plans/features/tem.md): its
+        # commands got the signal from the terminal; rak code stops where it
+        # checks RAK-INTERRUPTED. A second warns on the status line, a third
+        # quits irak, for rak code that never checks.
+        method !tem-interrupt(--> Nil) {
+            return if !$!tem || $!tem.editing;
+            my $n = RAK-INTERRUPTED() + 1;
+            RAK-INTERRUPT($n);
+            exit 130 if $n >= 3;
+            self!tem-later;
+        }
+
+        # ^Z: irak stops, its screen left as a shell's job leaves it, until
+        # the shell's fg. The commands of a running submission got SIGTSTP
+        # from the terminal, or from rak-pty.
+        method !tem-suspend(--> Nil) {
+            my $editing = $!tem.editing;
+            $!tem-lock.protect: {
+                self!tem-mouse(False);
+                $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
+                $!osc133-out.flush;
+            }
+            $!tem-in.leave-raw-mode(:!nl) if $editing;
+            self!tem-echo(True);
+            run 'kill', '-STOP', ~$*PID;
+            # back, after fg
+            self!tem-echo(False);
+            $!tem-in.enter-raw-mode if $editing;
+            $!osc133-out.print: "\e[?1049h";
+            $!osc133-out.flush;
+            self!tem-mouse($!tem.mouse) if $editing;
+            self!tem-resize;
+            self!tem-draw;
         }
 
         # Mouse reporting on or off: clicks and the wheel (1000), in SGR
@@ -2576,7 +2659,7 @@ do {
         # its errors to; :text, the strings it reads instead, from a rak
         # value. The keys it did not read go to the next prompt. Returns its
         # wait status.
-        method !tem-run(@argv, :$in, :$err, Mu :$text) {
+        method !tem-run(@argv, :$in, :$err, Mu :$text, :$counter) {
             my $pty := self!tem-pty or return Nil;
             my $proc := Proc::Async.new($pty, :w($text.defined),
               |('-i' if nqp::istype($in, IO::Handle) || $text.defined),
@@ -2591,9 +2674,11 @@ do {
             my $held = '';          # a split marker or \r\n, for the next chunk
             my $full = False;
             my $keys = Buf.new;
-            my sub out(Str:D $bytes) {
-                $!transcript.output($bytes.subst("\r\n", "\n", :g).encode('latin-1'))
-                  if $bytes;
+            my sub out(Str:D $bytes, :$count) {
+                return unless $bytes;
+                # the command's stage counts its lines
+                .add($bytes.indices("\n").elems) with $count ?? $counter !! Nil;
+                $!transcript.output($bytes.subst("\r\n", "\n", :g).encode('latin-1'));
             }
             $proc.stdout(:bin).tap: -> $chunk {
                 my $text = $held ~ $chunk.decode('latin-1');
@@ -2605,10 +2690,10 @@ do {
                             $text.ends-with($tag.substr(0, $_))
                         }) // ($text.ends-with("\r") ?? 1 !! 0);
                         $held = $text.substr($text.chars - $keep);
-                        out($text.substr(0, $text.chars - $keep));
+                        out($text.substr(0, $text.chars - $keep), :count);
                         last;
                     }
-                    out($text.substr(0, $at));
+                    out($text.substr(0, $at), :count);
                     my $end = $text.index("\a", $at);
                     without $end { $held = $text.substr($at); last }
                     my $what = $text.substr($at + $tag.chars, $end - $at - $tag.chars);
@@ -2629,11 +2714,11 @@ do {
             my $done := $proc.start(:cwd($*CWD));
             start {
                 CATCH { default { } }      # the command went away: stop writing
-                await $proc.print($_) for $text.list;
+                await (nqp::istype($_, Blob) ?? $proc.write($_) !! $proc.print($_)) for $text.list;
                 $proc.close-stdin;
             } if $text.defined;
             my $result := try await $done;
-            out($held);
+            out($held, :count);
             $!tem-in.?replay($keys) if $keys;
             if $full {
                 # back from the program: TEM's screen, with the modes a
@@ -2674,7 +2759,7 @@ do {
                     self!tem-echo(True);
                     $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
                     $!osc133-out.print: $!transcript.protect: {
-                        $tem.plain(:from($!tem-from))
+                        $tem.plain(:from($!tem-from), :leave($!tem-leave))
                     };
                     $!osc133-out.flush;
                     $*OUT.out = $!osc133-out
@@ -2707,6 +2792,38 @@ do {
                     }
                 }
             }
+        }
+
+        # irak: the irak config file, $XDG_CONFIG_HOME/rak/irak.toml
+        # (rak-plans/features/tem.md#decisions): TEM's settings and keys. It
+        # runs no code. A setting that is wrong is noted and left out; a file
+        # that cannot be read leaves them all at their defaults.
+        method !irak-config(--> Map:D) {
+            my $file := RAK-XDG-DIR('config').add('irak.toml');
+            return Map.new unless $file.f;
+            my %c;
+            {
+                %c = Rakudo::Internals::RakTOML.decode($file.slurp, ~$file);
+                CATCH { default { note "irak: {.message}"; return Map.new } }
+            }
+            my sub drop(Str:D $key, Str:D $why) {
+                note "irak: $file: $key $why";
+                %c{$key}:delete;
+            }
+            drop('fold', 'must be an integer, 0 or more')
+              if (%c<fold>:exists) && !(%c<fold> ~~ Int && %c<fold> >= 0);
+            drop('leave', 'must be full, folded or none')
+              if (%c<leave>:exists) && ~%c<leave> !(elem) <full folded none>;
+            drop('color', 'must be true or false')
+              if (%c<color>:exists) && %c<color> !~~ Bool;
+            drop('count-pipes', 'must be true or false')
+              if (%c<count-pipes>:exists) && %c<count-pipes> !~~ Bool;
+            drop('keys', 'must be a table')
+              if (%c<keys>:exists) && %c<keys> !~~ Associative;
+            for %c.keys.grep({ $_ !(elem) <fold leave color count-pipes keys> }) {
+                note "irak: $file: unknown setting $_";
+            }
+            %c.Map
         }
 
         # irak: run the startup file, $XDG_CONFIG_HOME/rak/init.rak, before

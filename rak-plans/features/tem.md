@@ -73,17 +73,19 @@ then still change after it was shown: its prompt turns red when it failed, and a
   it never dumps irak's core.
 - **`^Z` suspends irak**, as any program a shell runs: TEM leaves its screen cleanly and
   redraws it after `fg`. Job control inside irak (`jobs`, `fg`, `bg`) is for later.
-- **A running pipeline shows its progress.** While a submission runs, the stages line
-  stays under it and counts, per stage, the lines or values that went through, the
-  running stage highlighted: `── 48211 ──  ── 120 ──  ── 0 ──`.
+- **A running pipeline shows its progress.** While a submission runs, its stages line
+  stays under it, and the [counts line](../../GLOSSARY.md#counts-line) takes the expr
+  line's place, with, under each stage, the lines or values it output so far:
+  `── 48211 ──  ══ 120 ══  ────`. See [Counts](#counts).
 - **The irak config file.** Keys and display settings live in
   `$XDG_CONFIG_HOME/rak/irak.toml`, the [irak config file](../../GLOSSARY.md#irak-config-file),
   beside the startup file, in tuios's style:
 
   ```toml
-  fold  = 12
-  leave = 'full'
-  color = true
+  fold        = 12
+  leave       = 'full'
+  color       = true
+  count-pipes = false
 
   [keys.input]
   transcript = ['alt+k', 'shift+pgup']
@@ -121,6 +123,30 @@ then still change after it was shown: its prompt turns red when it failed, and a
   TEM. The `tem` builtin turns TEM on or off mid-session; the transcript, recorded from
   the first submission, gives TEM everything before it.
 
+## Counts
+
+While a submission runs, its stages line stays under each line of it, and the counts
+line under that, where the expr line is while editing; the output follows. The
+counts line has a field under each stage of the stages line:
+
+- **Each pipeline counts in its own fields.** A line with two statements has the
+  fields of both pipelines; those of a pipeline not started yet are empty (`────`).
+- **A count is of lines or values.** What rak reads from a command counts its lines;
+  what a rak stage outputs, its values; the last command's output, the lines it wrote.
+- **A stage still running is yellow**, or ruled with `═` without color. Final counts
+  stay until the submission ends; then the line goes.
+- **The runs of a stage add up**: a pipeline in a loop, or in a sub called twice,
+  counts all its runs in the same fields.
+- **A command feeding a command shows `?`.** The data goes from one to the other
+  without irak seeing it. With `count-pipes = true` in the irak config file, rak
+  relays it, in blocks as they come, and counts their lines; the default is `false`.
+- **Only what the submission's text shows.** A pipeline nested in the submission (in
+  parens, in a loop's block) has its fields; a pipeline in a sub defined elsewhere
+  has none, nor has a statement that is not a pipeline.
+- **A count that does not fit its field is shortened**: `48k`, `3M`.
+- **Not on small screens**: the lines need 12 rows or more, two stages or more, and
+  the feedback on (`Alt-f`).
+
 ## Keys
 
 From the input, Alt keys act on the transcript; once the focus has left the input, bare
@@ -140,11 +166,11 @@ vi-style keys work too.
 | `Esc` | `Esc` | back |
 
 - `Alt-k` or `Shift-PgUp` selects the last submission, which moves the focus to the
-  transcript; `k` and `j` then select the previous or next one. Until step 6, these
-  keys are `Alt-↑` and `Alt-↓`, which tuios takes.
+  transcript; `k` and `j` then select the previous or next one.
 - On a selected folded output, `Tab` or `Enter` expands or folds it. In the input, `Tab`
   stays completion.
-- `Alt-o` opens the selected output in the pager (`Alt-p` until step 6); `Alt-y` copies it through OSC 52.
+- `Alt-o` opens the selected output in the pager, or the last one when none is
+  selected; `Alt-y` copies it through OSC 52.
 - `Alt-Enter` pulls the selected submission into the input.
 - `PgUp` and `PgDn` scroll the transcript; laptops give them as `Fn-↑` and `Fn-↓`.
 - `Alt-f` hides or shows the [feedback lines](irak-feedback.md); `Alt-m` toggles the mouse.
@@ -230,16 +256,33 @@ On the `irak-tem` branch, in steps that can each be merged:
    the running submission has run. What
    [irak feedback](irak-feedback.md#in-tem) leaves for later is listed there.
 
-6. Signals, settings and keys. Planned, from the decisions above:
-   - a submission's commands in one process group, `^C`, `^\` and `^Z` read by
-     TEM while it runs, and the interrupt flag that rak stages and long builtins
-     check;
-   - the counts on the stages line while a pipeline runs;
-   - the irak config file, with the first piece of rak's TOML reader, and the
-     `fold` and `leave` settings;
+6. Signals, settings and keys.
+   Done, from the decisions above:
+   - while a submission runs, TEM reads `^C`, `^\` and `^Z`. On a command,
+     rak-pty passes them to its process group. On rak code, `^C` and `^\` set
+     the interrupt flag, which pipeline stages, lazy pipelines and the lines of
+     a command check, throwing `X::Interrupted`; the status line says the
+     submission is stopping, and a second `^C` warns `^C again to quit irak`
+     before a third exits with 130. `^Z` leaves TEM's screen and suspends irak;
+     `fg` redraws it;
+   - the irak config file, read by `Rakudo::Internals::RakTOML`, the first piece
+     of rak's TOML reader (`src/core.c/Rakudo/Internals/RakTOML.rakumod`), with
+     `fold`, `leave`, `color`, `count-pipes` and `[keys.input]` / `[keys.transcript]`. A key
+     binding names an action of the table above: `transcript`, `prev`, `next`,
+     `fold`, `pull`, `pager`, `copy`, `page-up`, `page-down`, `half-up`,
+     `half-down`, `input`, `feedback`, `mouse`; keys are written as tuios writes
+     them (`alt+k`, `shift+pgup`) or as Terminal::LineEditor does (`Alt-k`). A
+     wrong setting or binding is reported and skipped, and the rest applies;
    - the new default keys, `Alt-k`, `Shift-PgUp` and `Alt-o`;
    - [per-line `s///` and `tr///` stages](../../docs/adr/0010-s-and-tr-stages-run-per-line.md),
-     which belong to pipelines rather than TEM but came out of the same review.
+     which belong to pipelines rather than TEM but came out of the same review;
+     `tr///` now parses in rak;
+   - [the counts line](#counts) under a running submission's stages line. Each
+     stage of a pipeline is wrapped in `RAK-COUNT(offset, …)`, and
+     `RAK-RUN-COMMAND` gets the offset as `:stage`; the counters live in
+     `RakFormat.rakumod` and count only while TEM turns them on
+     (`RAK-STAGE-COUNTING`). TEM reads them with `RAK-STAGE-COUNTS` and redraws
+     four times a second.
 
 Tests draw TEM on an in-memory screen, send it keys and compare the screen as text;
 tuios smoke tests drive a real pane on top. Escape output is never snapshotted: it

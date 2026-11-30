@@ -91,7 +91,8 @@ sub session(Str:D $line, :&until!, :$editor = True, :$disable, :$enter = "\r\r",
     plain($out)
 }
 
-my $out = session('1 + 1', :until(*.contains($D0)));
+# until the next prompt: it comes after D, so stopping at D races it
+my $out = session('1 + 1', :until(*.contains('[1] >' ~ $B)));
 ok $out.contains($A ~ '[0] >' ~ $B), 'A and B wrap the prompt';
 like $out, / $B .*? $C 2 \n $D0 /, 'the value comes between C and D;0';
 like $out, / $D0 $A '[1] >' $B /, 'the next prompt gets A and B';

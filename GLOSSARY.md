@@ -13,6 +13,7 @@ Raku must not.
 [cell](#cell) ·
 [command](#command) ·
 [command catalog](#command-catalog) ·
+[counts line](#counts-line) ·
 [dotty subscript](#dotty-subscript) ·
 [dwim](#dwim) ·
 [exit status](#exit-status) ·
@@ -160,13 +161,19 @@ irak writes to the terminal and what it wrote stays as it is.
 _Avoid_: full-screen mode, TUI mode.
 
 <a id="stages-line"></a>**stages line**:
-In TEM, the line under the submission being edited that shows, under each pipeline stage,
-what the stage reads and outputs, colored by the stage's syntax.
+In TEM, the line under a submission that shows, under each pipeline stage, what the
+stage reads and outputs, colored by the stage's syntax: under the submission being
+edited, and under the one running.
 
 <a id="expr-line"></a>**expr line**:
 In TEM, the line under the stages line that tells what the token under the cursor is and
 what it resolves to: a naked string, a routine, an external command, an alias, ….
 _Avoid_: token line.
+
+<a id="counts-line"></a>**counts line**:
+In TEM, the line that takes the expr line's place while a submission runs: under each
+field of the stages line, how many lines or values the stage has output so far.
+_Avoid_: progress line.
 
 <a id="status-line"></a>**status line**:
 In TEM, the bottom line of the screen, which shows the irak session's state, never

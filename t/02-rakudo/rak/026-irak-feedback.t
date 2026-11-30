@@ -8,7 +8,7 @@ use nqp;
 #
 # irak-feedback and irak-enter need no terminal, so they are called directly.
 
-plan 53;
+plan 55;
 
 %*ENV<RAKUDO_LINE_EDITOR> = 'none';   # keep the history file alone
 my $repl = REPL.new(nqp::getcomp('Raku'), {}, True);
@@ -129,6 +129,15 @@ is stages('cat x.yaml | from-yaml | .servers | ^sort'),
 is stages('cat x | lines'), 'cat x:shell:→bytes  lines:plain:lines→?',
   'bytes become lines for a rak stage';
 is stages('ls; say 1'), 'ls:shell:→table  say 1:plain:→?', 'a statement that is no pipeline is one stage';
+sub nested($submission) {
+    $repl.irak-feedback($submission, :!declare, :nested)<stages>.map({
+        $submission.substr(.<from>, .<to> - .<from>)
+    }).join('  ')
+}
+is nested('for ^3 { say (cat x | lines) }; say 1; ls | ^sort'), 'cat x  lines  ls  ^sort',
+  'for the counts, the stages of pipelines at any depth, and no others';
+is stages('for ^3 { say (cat x | lines) }'), 'for ^3 { say (cat x | lines) }:plain:→?',
+  'while the stages line keeps a statement as one stage';
 is stages('cat x | say (1 +'), 'cat x:shell:→?  say (1 +:plain:?→?', 'what does not parse is cut at its pipes';
 is expr('ls', 1), 'builtin ls', 'the expr line: a builtin';
 is expr('ls foo bar', 8), 'argument "bar"', 'an argument of a command';

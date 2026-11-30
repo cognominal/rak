@@ -7,8 +7,9 @@
 # name and draws its frames, and tests do the same on no terminal at all.
 #
 # Keys come as Terminal::LineEditor names them: a printable character as
-# itself, else `Ctrl-M`, `Backspace`, `CursorUp`, `Alt-CursorUp`, `Alt-\r`
-# (Alt-Enter), `PageUp`, … The mouse comes as `click` (a screen row) and
+# itself, else `Ctrl-M`, `Backspace`, `CursorUp`, `Alt-k`, `Alt-\r`
+# (Alt-Enter), `Shift-PageUp`, … %.keys binds those that act on the
+# transcript, which .bind changes. The mouse comes as `click` (a screen row) and
 # `wheel`; `mouse` says whether the terminal should report it, which Alt-m
 # toggles.
 #
@@ -40,6 +41,70 @@ my sub tem-width(Str:D $g --> Int:D) {
     }
 }
 
+# The actions keys can be bound to (rak-plans/features/tem.md#keys).
+my constant TEM-ACTIONS = set <transcript prev next fold pull pager copy
+  page-up page-down half-up half-down input feedback mouse>;
+
+my sub tem-default-keys() {
+    input => {
+        transcript => <Alt-k Shift-PageUp>,
+        pager      => <Alt-o>,
+        copy       => <Alt-y>,
+        feedback   => <Alt-f>,
+        mouse      => <Alt-m>,
+        page-up    => <PageUp>,
+        page-down  => <PageDown>,
+    },
+    transcript => {
+        prev       => <k>,
+        next       => <j>,
+        fold       => <o Ctrl-I Ctrl-M Ctrl-J>,
+        pull       => ('i', "Alt-\r", "Alt-\n"),
+        pager      => <p>,
+        copy       => <y>,
+        page-up    => <Ctrl-B>,
+        page-down  => <Ctrl-F>,
+        half-up    => <Ctrl-U>,
+        half-down  => <Ctrl-D>,
+        input      => <Escape Ctrl-[>,
+    }
+}
+
+# A key named as tuios does (alt+k, ctrl+b, shift+pgup, enter) as
+# Terminal::LineEditor names it (Alt-k, Ctrl-B, Shift-PageUp, Ctrl-M).
+# Any other name is kept.
+my %TEM-KEY-NAME = :pgup<PageUp>, :pageup<PageUp>, :pgdown<PageDown>,
+  :pgdn<PageDown>, :pagedown<PageDown>, :up<CursorUp>, :down<CursorDown>,
+  :left<CursorLeft>, :right<CursorRight>, :home<Home>, :end<End>,
+  :esc<Escape>, :escape<Escape>, :backspace<Backspace>, :delete<Delete>,
+  :del<Delete>, :insert<Insert>, :space(' ');
+my sub tem-key-name(Str:D $name --> Str:D) {
+    return $name unless $name.contains('+') || (%TEM-KEY-NAME{$name}:exists)
+      || $name eq 'enter' | 'tab';
+    my @parts = $name.split('+');
+    my $key   = @parts.pop;
+    my %mod   = @parts.map(*.lc => True);
+    die "TEM keys: '$name' has an unknown modifier"
+      if %mod.keys.grep({ $_ !(elem) <ctrl alt shift meta> });
+    $key = $key.lc if $key.chars > 1;
+    if $key eq 'enter' | 'tab' {
+        return "Alt-" ~ ($key eq 'enter' ?? "\r" !! "\t") if %mod<alt>;
+        return $key eq 'enter' ?? 'Ctrl-M' !! 'Ctrl-I';
+    }
+    return ('Alt-' if %mod<alt>) ~ 'Ctrl-' ~ $key.uc if %mod<ctrl> && $key.chars == 1;
+    $key = %TEM-KEY-NAME{$key} // $key;
+    ('Meta-' if %mod<meta>) ~ ('Ctrl-' if %mod<ctrl>) ~ ('Alt-' if %mod<alt>)
+      ~ ('Shift-' if %mod<shift>) ~ $key
+}
+
+# A count in fewer columns: 48211 as 48k, 3000000 as 3M.
+my sub tem-short(Int:D $n --> Str:D) {
+    $n < 1000      ?? ~$n
+      !! $n < 10**6 ?? ($n div 1000) ~ 'k'
+      !! $n < 10**9 ?? ($n div 10**6) ~ 'M'
+      !! ($n div 10**9) ~ 'G'
+}
+
 class REPL::TEM {
     has $.transcript is required;
     # The text of a value, laid out for a width: value, format, width.
@@ -64,7 +129,7 @@ class REPL::TEM {
     has Int $.rows is rw = 24;
     has Int $.cols is rw = 80;
     # An output of more than $.fold lines folds, showing its first
-    # $.fold-show lines.
+    # $.fold-show lines; with $.fold 0, none folds.
     has Int $.fold      = 12;
     has Int $.fold-show = 5;
 
@@ -118,6 +183,10 @@ class REPL::TEM {
     method buffer(--> Str:D) { @!buf.join("\n") }
     method cursor() { ($!row, $!col) }
 
+    # Whether Ctrl-Z asked to suspend irak, once.
+    has Bool $!suspend = False;
+    method take-suspend(--> Bool:D) { my $s = $!suspend; $!suspend = False; $s }
+
     # Whether Ctrl-C dropped an incomplete submission, once.
     method take-cancelled(--> Bool:D) {
         my $c = $!cancelled;
@@ -160,36 +229,69 @@ class REPL::TEM {
           if $entry ~~ /\S/ && !($!history && $!history[*-1] eq $entry);
     }
 
+    # The keys that act on the transcript, by section and action, as
+    # Terminal::LineEditor names them. Those of the input section work in
+    # the transcript too; the input's editing keys are fixed. The irak
+    # config file's [keys.input] and [keys.transcript] replace an action's
+    # keys (.bind).
+    has %.keys = tem-default-keys();
+    has %!action;                # by section, then key
+
+    # Replace actions' keys: section => { action => [key, …] }, keys named
+    # as Terminal::LineEditor does or as tuios does (alt+k, shift+pgup).
+    method bind(%sections --> Nil) {
+        for %sections.kv -> $section, %actions {
+            die "TEM keys: no section '$section' (input or transcript)"
+              unless %!keys{$section}:exists;
+            for %actions.kv -> $action, $keys {
+                die "TEM keys: no action '$action'" unless $action (elem) TEM-ACTIONS;
+                %!keys{$section}{$action} = $keys.list.map({ tem-key-name(~$_) }).eager;
+            }
+        }
+        %!action = ();
+    }
+
+    method !action(Str:D $section, Str:D $k) {
+        unless %!action {
+            for %!keys.kv -> $s, %a {
+                for %a.kv -> $action, $k { %!action{$s}{$_} = $action for $k.list }
+            }
+        }
+        %!action{$section}{$k}
+    }
+
+    method !act(Str:D $action --> Nil) {
+        given $action {
+            when 'transcript' | 'prev' { self!select(-1) }
+            when 'next'      { self!select(+1) }
+            when 'fold'      { self!toggle }
+            when 'pull'      { self!pull }
+            when 'pager'     { self!page-selected }
+            when 'copy'      { self!copy-selected }
+            when 'page-up'   { self!scroll-by(+($!rows - 1)) }
+            when 'page-down' { self!scroll-by(-($!rows - 1)) }
+            when 'half-up'   { self!scroll-by(+($!rows div 2)) }
+            when 'half-down' { self!scroll-by(-($!rows div 2)) }
+            when 'input'     { self!to-input }
+            when 'feedback'  { $!show-feedback = !$!show-feedback }
+            when 'mouse'     { $!mouse = !$!mouse }
+        }
+    }
+
     # One key. Nil to go on, the input as a Str:D when it is submitted, or
     # False at the end of input (Ctrl-D on an empty input).
     method key(Str:D $k) {
         @!cands = () unless $k eq 'Ctrl-I' && $!focus eq 'input';
-        given $k {
-            when 'Alt-CursorUp'   { self!select(-1); return Nil }
-            when 'Alt-CursorDown' { self!select(+1); return Nil }
-            when 'PageUp'         { self!scroll-by(+($!rows - 1)); return Nil }
-            when 'PageDown'       { self!scroll-by(-($!rows - 1)); return Nil }
-            when 'Alt-y'          { self!copy-selected; return Nil }
-            when 'Alt-m'          { $!mouse = !$!mouse; return Nil }
-            when 'Alt-f'          { $!show-feedback = !$!show-feedback; return Nil }
-        }
+        my $action = ($!focus eq 'transcript' ?? self!action('transcript', $k) !! Nil)
+          // self!action('input', $k);
+        with $action { self!act($_); return Nil }
         $!focus eq 'transcript' ?? self!transcript-key($k) !! self!input-key($k)
     }
 
     method !transcript-key(Str:D $k) {
         given $k {
-            when 'k'                      { self!select(-1) }
-            when 'j'                      { self!select(+1) }
-            when 'o' | 'Ctrl-I' | 'Ctrl-M' | 'Ctrl-J' { self!toggle }
-            when 'i' | "Alt-\r" | "Alt-\n" { self!pull }
-            when 'p' | 'Alt-p'            { self!page-selected }
-            when 'y'                      { self!copy-selected }
-            when 'Ctrl-B'                 { self!scroll-by(+($!rows - 1)) }
-            when 'Ctrl-F'                 { self!scroll-by(-($!rows - 1)) }
-            when 'Ctrl-U'                 { self!scroll-by(+($!rows div 2)) }
-            when 'Ctrl-D'                 { self!scroll-by(-($!rows div 2)) }
-            when 'Ctrl-[' | 'Escape'      { self!to-input }
             when 'Ctrl-C'                 { self!to-input }
+            when 'Ctrl-Z'                 { $!suspend = True }
             default {
                 # typing goes back to the input
                 if self!printable($k) {
@@ -219,6 +321,7 @@ class REPL::TEM {
                     return '';
                 }
             }
+            when 'Ctrl-Z' { $!suspend = True }
             when 'Ctrl-D' {
                 return False if !$!pending && self.buffer eq '';
                 self!delete-forward;
@@ -410,10 +513,10 @@ class REPL::TEM {
         self!to-input;
     }
 
+    # The selected output, or with none selected the last one, in the pager.
     method !page-selected(--> Nil) {
-        with $!selected -> $i {
-            with self!entry($i) { $!page = self!body($_).join("\n") ~ "\n" }
-        }
+        my $e = $!selected.defined ?? self!entry($!selected) !! self!shown.tail;
+        with $e { $!page = self!body($_).join("\n") ~ "\n" }
     }
 
     # The selected output, or with none selected the last one, without its
@@ -449,11 +552,11 @@ class REPL::TEM {
     }
 
     method !foldable($e --> Bool:D) {
-        $e.finished && self!body($e).elems > $!fold
+        $!fold > 0 && $e.finished && self!body($e).elems > $!fold
     }
 
     # The lines of a submission, before they are wrapped to the width.
-    method !lines($e, Bool :$plain --> List) {
+    method !lines($e, Bool :$plain, Bool :$folded --> List) {
         my $p    = $e.prompt;
         my $mark = $p.trim-trailing;
         my $sel  = !$plain && $!selected.defined && $e.index == $!selected;
@@ -462,9 +565,10 @@ class REPL::TEM {
         my @lines = ($sgr ?? "$sgr$mark\e[0m" ~ $p.substr($mark.chars) !! $p) ~ @src[0];
         @lines.push: (' ' x $p.chars) ~ $_ for @src[1..*];
         my @body = self!body($e);
-        if !$plain && self!foldable($e) && !%!expanded{$e.index} {
-            my $more = @body - $!fold-show;
-            @lines.append: @body[^$!fold-show];
+        if (!$plain || $folded) && self!foldable($e) && !%!expanded{$e.index} {
+            my $show = $!fold-show min $!fold;
+            my $more = @body - $show;
+            @lines.append: @body[^$show];
             @lines.push: "\e[2m… $more more line{'s' if $more != 1}\e[0m";
         }
         else {
@@ -532,11 +636,20 @@ class REPL::TEM {
             $!feedback-key = $key;
         }
         my %f    = $!feedback-cache;
-        my $line = @!buf[$!row];
+        my @fields = self!stage-fields(@!buf[$!row], $start, $indent, %f<stages>);
+        my $cols = $!cols max 1;
+        my $expr = %f<expr> // '';
+        $expr = $expr.substr(0, $cols - 1) ~ '…' if $expr.chars > $cols;
+        (self!stages-row(@fields), $!color && $expr ?? "\e[2m$expr\e[0m" !! $expr)
+    }
+
+    # The fields of @stages on a $line whose text starts at offset $start in
+    # the submission and at column $indent on the screen: [from column, to
+    # column, stage], cut at the screen's edge.
+    method !stage-fields(Str:D $line, Int:D $start, Int:D $indent, @stages --> List:D) {
         my $end  = $start + $line.chars;
         my $cols = $!cols max 1;
-        # each field: [from column, to column, stage]
-        my @fields = %f<stages>.grep({ .<to> > $start && .<from> < $end }).map({
+        my @fields = @stages.grep({ .<to> > $start && .<from> < $end }).map({
             my $a = (.<from> max $start) - $start;
             my $b = (.<to> min $end) - $start;
             [ $indent + self!width($line.substr(0, $a)),
@@ -550,40 +663,64 @@ class REPL::TEM {
                 @fields[$i][0]     -= $half;
             }
         }
+        @fields.map(-> [$from, $to, %st] { [$from, $to min $cols, %st] })
+          .grep({ .[0] < .[1] }).List
+    }
+
+    # A row of fields, each centred on its label. &look gives a field's
+    # label candidates, longest first, its fill and its SGR.
+    method !field-row(@fields, &look --> Str:D) {
         my $row = '';
         my $at  = 0;
-        for @fields -> [$from is copy, $to is copy, %st] {
-            $to = $to min $cols;
-            next if $from >= $to;
+        for @fields -> [$from, $to, %st] {
             my $w = $to - $from;
-            my ($in, $out) = %st<in>, %st<out>;
-            my $label = (
-              ($in ?? "$in → $out" !! "→ $out"),
-              ($in ?? "$in $out" !! $out),
-              ($in ?? "{$in.substr(0, 1)} {$out.substr(0, 1)}" !! $out.substr(0, 1)),
-              '',
-            ).first(*.chars <= $w);
-            # in color, a thin rule in the syntax's color, the label set in it
-            my $fill  = $!color ?? '─' !! (%st<syntax> eq 'shell' ?? '‾' !! '_');
+            my ($labels, $fill, $sgr) = look(%st);
+            my $label = ($labels.list, '').flat.first(*.chars <= $w);
             $label = " $label " if $!color && $label && $label.chars + 4 <= $w;
             my $left  = ($w - $label.chars) div 2;
             my $field = $fill x $left ~ $label ~ $fill x ($w - $left - $label.chars);
             $row ~= ' ' x ($from - $at);
-            $row ~= $!color
-              ?? (%st<syntax> eq 'shell' ?? "\e[2;34m" !! "\e[2;32m") ~ $field ~ "\e[0m"
-              !! $field;
+            $row ~= $!color ?? "$sgr$field\e[0m" !! $field;
             $at = $to;
         }
-        my $expr = %f<expr> // '';
-        $expr = $expr.substr(0, $cols - 1) ~ '…' if $expr.chars > $cols;
-        ($row, $!color && $expr ?? "\e[2m$expr\e[0m" !! $expr)
+        $row
+    }
+
+    method !syntax-fill(%st) { $!color ?? '─' !! (%st<syntax> eq 'shell' ?? '‾' !! '_') }
+    method !syntax-sgr(%st)  { %st<syntax> eq 'shell' ?? "\e[2;34m" !! "\e[2;32m" }
+
+    # The stages line: what each stage reads and outputs.
+    method !stages-row(@fields --> Str:D) {
+        self!field-row(@fields, -> %st {
+            my ($in, $out) = %st<in> // '', %st<out> // '?';
+            (($in ?? "$in → $out" !! "→ $out"),
+             ($in ?? "$in $out" !! $out),
+             ($in ?? "{$in.substr(0, 1)} {$out.substr(0, 1)}" !! $out.substr(0, 1))),
+            self!syntax-fill(%st), self!syntax-sgr(%st)
+        })
+    }
+
+    # While a submission runs, the counts line takes the expr line's place:
+    # under each field of the stages line, the lines or values the stage
+    # output so far, the runs of a stage added up. A stage that has not
+    # started has an empty field, a command's output to a command `?`
+    # (unless the config file's count-pipes is on); a stage still running
+    # is yellow, or ruled with ═ without color.
+    method !counts-row(@fields, %counts --> Str:D) {
+        self!field-row(@fields, -> %st {
+            my %c = %counts{%st<key> // %st<from>} // Map.new;
+            my $n = %c<count> // 0;
+            my @labels = !%c ?? () !! %c<unknown> && !$n ?? ('?',)
+              !! ($n, tem-short($n)).unique;
+            @labels, ($!color || !%c<running> ?? self!syntax-fill(%st) !! '═'),
+            (%c<running> ?? "\e[33m" !! self!syntax-sgr(%st))
+        })
     }
 
     # The status line: the directory and branch on the left, the session on
     # the right. When it does not fit, the branch goes first, then the
     # modes, then the number; then the directory is cut from the left.
-    method !status-row(--> Str:D) {
-        my %s    = (try &!status()) // Map.new;
+    method !status-row(%s = (try &!status()) // Map.new --> Str:D) {
         my $home = ~$*HOME;
         my $cwd  = ~(%s<cwd> // '');
         $cwd = '~' ~ $cwd.substr($home.chars)
@@ -597,7 +734,12 @@ class REPL::TEM {
         @modes.push: 'feedback off' unless $!show-feedback;
         my ($state, $bad);
         if !$!editing && $current {
-            $state = "running {(now - $current.started).Int}s";
+            # ^C: rak code stops where it checks; a third quits irak
+            given +(%s<interrupts> // 0) {
+                when 0  { $state = "running {(now - $current.started).Int}s" }
+                when 1  { $state = 'stopping'; $bad = True }
+                default { $state = '^C again to quit irak'; $bad = True }
+            }
         }
         elsif $!transcript.entries.reverse.first(*.finished) -> $last {
             $state = "exit {$last.status}";
@@ -634,10 +776,32 @@ class REPL::TEM {
         my @rows;
         my @index;
         my $sel-row;
+        my %status  = &!status ?? ((try &!status()) // Map.new) !! Map.new;
+        my $current = $!transcript.current;
+        my @stages  = !$!editing && $current && $!show-feedback && $!rows >= 12
+          ?? (%status<stages> // ()).list !! ();
+        @stages = () unless @stages > 1;
         for self!shown -> $e {
             $sel-row = @rows.elems
               if $!selected.defined && $e.index == $!selected;
-            @rows.append: self!wrap($_) for self!lines($e);
+            my @lines = self!lines($e);
+            if @stages && $current && $e === $current {
+                # the running submission: under each line of its source,
+                # the stages line and the counts line
+                my $indent = self!width($e.prompt);
+                my $start  = 0;
+                for $e.source.split("\n").kv -> $i, $src {
+                    @rows.append: self!wrap(@lines[$i]);
+                    my @fields = self!stage-fields($src, $start, $indent, @stages);
+                    @rows.append: self!stages-row(@fields),
+                      self!counts-row(@fields, %status<counts> // Map.new) if @fields;
+                    $start += $src.chars + 1;
+                }
+                @rows.append: self!wrap($_) for @lines[$e.source.split("\n").elems .. *];
+            }
+            else {
+                @rows.append: self!wrap($_) for @lines;
+            }
             @index.push: $e.index while @index < @rows;
         }
         my $cursor;
@@ -688,7 +852,7 @@ class REPL::TEM {
         $cursor = $cursor && $top <= $cursor[0] < $top + $shown
           ?? ($cursor[0] - $top, $cursor[1]) !! Nil;
         if &!status && $!rows > 1 {
-            @view.push: self!status-row;
+            @view.push: self!status-row(%status);
             @!row-index.push: Nil;
         }
         Map.new: (rows => @view.List, cursor => $cursor)
@@ -703,9 +867,14 @@ class REPL::TEM {
     # The transcript as irak would have printed it: unfolded and not
     # wrapped, for the scrollback when TEM ends.
     # :from leaves out the submissions before that index.
-    method plain(Int :$from = 0 --> Str:D) {
+    # The submissions from $from on, for the scrollback when TEM stops, with
+    # no selection or color but failures': with $leave full, the outputs in
+    # full; folded, as they are shown; none, nothing.
+    method plain(Int :$from = 0, Str:D :$leave = 'full' --> Str:D) {
+        return '' if $leave eq 'none';
         $!transcript.entries.grep(*.index >= $from)
-          .map({ self!lines($_, :plain).map(* ~ "\n").join }).join
+          .map({ self!lines($_, :plain, :folded($leave eq 'folded')).map(* ~ "\n").join })
+          .join
     }
 }
 

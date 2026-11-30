@@ -121,8 +121,9 @@ by `Alt-f` and not on a short screen.
   running git, at most every second. A detached HEAD shows its short hash.
 - **Right:** the next submission's number; the modes that are not the default
   (`mouse off`, `feedback off`); then the last exit status, red when it is not 0. While a
-  submission runs, `running 3s` takes the status's place and counts the seconds: TEM
-  redraws once a second for it.
+  submission runs, `running 3s` takes the status's place and counts the seconds, and
+  the [counts line](tem.md#counts) under it shows its stages': TEM redraws four times a
+  second for them.
 - **When it does not fit,** the branch goes first, then the modes, then the number;
   then the directory is cut from the left (`…rak`).
 - **Discreet:** dim text on the terminal's background, and a dim rule
