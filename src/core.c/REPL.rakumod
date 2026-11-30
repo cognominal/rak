@@ -1045,13 +1045,17 @@ do {
 
         # The named children of a Match, and its positional ones: the
         # operands of a list infix (`,`, rak juxtaposition), keyed ''.
+        # Sorted, with OPER last: an operator's Match is often also under a
+        # more specific key (postcircumfix), which then names it.
         sub irak-match-children(Mu $match) {
             my @children;
             for $match.list -> Mu $child {
                 @children.push: '' => $child
                   if nqp::can($child, 'from') && $child.to > $child.from;
             }
-            for $match.hash.kv -> $key, Mu $value {
+            for $match.hash.sort({ .key eq 'OPER', .key }) {
+                my $key = .key;
+                my Mu $value := .value;
                 for nqp::istype($value, Positional) ?? $value.list !! ($value,) -> Mu $child {
                     @children.push: $key => $child
                       if nqp::can($child, 'from') && $child.to > $child.from;
@@ -2870,7 +2874,7 @@ do {
               Map.new((:text('irak: pick language'),
                        :preview('Choose the language of help and history examples.'))),
               |@help.map({ Map.new((:text("Help: {.<name>}"),
-                                    :preview(REPL::Help.text(.<name>, $language)))) });
+                                    :preview(REPL::Help.text(.<name>, $language, :keys($!tem.keys))))) });
             my $pos;
             if $mode eq 'help' {
                 my $path = (try self.irak-cursor-path($!tem.buffer, $!tem.offset)) // ();
@@ -2887,7 +2891,7 @@ do {
                 when 'History: add examples' { self!irak-add-examples }
                 when 'irak: pick language'   { self!irak-pick-language }
                 when /^ 'Help: ' (.+) / {
-                    self!tem-page(REPL::Help.text(~$0, $language));
+                    self!tem-page(REPL::Help.text(~$0, $language, :keys($!tem.keys)));
                 }
             }
         }

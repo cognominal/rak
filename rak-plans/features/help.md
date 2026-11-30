@@ -7,10 +7,9 @@ This the stage beyond the most [direct feedback](./irak-feedback.md) in the
 
 # help sections
 
-Status: WIP. Two English test sections, `sigils` and `pipes`, and the mechanism
-below are done (`REPL::Help` in `src/core.c/REPL-TEM.rakumod`,
-`irak-cursor-path` in `src/core.c/REPL.rakumod`, tested by
-`t/02-rakudo/rak/040-irak-help.t`).
+Status: WIP. Seven English sections and the mechanism below are done
+(`REPL::Help` in `src/core.c/REPL-TEM.rakumod`, `irak-cursor-path` in
+`src/core.c/REPL.rakumod`, tested by `t/02-rakudo/rak/040-irak-help.t`).
 
 alt h (default) opens the [command palette](palette.md) with the query `Help: `,
 so its fzf menu lists every [help section](../../GLOSSARY.md#help-section), with
@@ -18,12 +17,23 @@ a preview pane. Each section is a palette entry `Help: <section>`. ENTER opens
 the section in the pager; Esc leaves the input as it was. Outside TEM, alt h
 prints `irak: the command palette needs TEM`.
 
-The sections will be
-- sigils
+The sections, in palette order:
+
+- pipes: pipes, pipe stages.
+- sigils: sigils and twigils.
+- pairs: pairs and adverbs, and where they are used.
+- hotkeys: TEM's keys, made from the current bindings. A key that the
+  [irak config file](../../GLOSSARY.md#irak-config-file) changed shows its
+  default beside it. The fixed keys of the input follow.
+- subscripts: `[]`, `{}`, `<>` and rak's dotty subscripts.
+- literals: numbers, strings, word lists, collections; pairs are in their own
+  section.
+- shell: commands, redirections, aliases, and irak's own features.
+
+Still to come:
+
 - operators
-- pipes:         pipes, pipe stages.
 - regexen
-- shell features: aliases, jobs builtins...
 - highlighting: see [highlighting](./highlight.md)
 - nushell: nushell like builtin.
 
@@ -47,7 +57,10 @@ my $a; $a = 1        cursor on the second $
 ```
 
 - **Each section claims grammar rules.** `sigils` claims `sigil` and `twigil`;
-  `pipes`, `rak-pipeline`, `rak-stage` and `rak-pipe-sep`. The suggested entry is the section
+  `pipes`, `rak-pipeline`, `rak-stage` and `rak-pipe-sep`; `pairs`, `colonpair`
+  and the key of `=>`; `subscripts`, `postcircumfix` and the dotty subscript
+  rules; `literals`, `number`, `quote` and `circumfix`; `shell`, the command,
+  alias and redirection rules. `hotkeys` claims none. The suggested entry is the section
   claiming the innermost rule of the path, so on `$` of `@a | sort` it is
   sigils, and on `sort` it is pipes. With no claim, the first section is
   highlighted.
@@ -56,6 +69,9 @@ my $a; $a = 1        cursor on the second $
 - **An infix node spans only its operator** in the Match tree, so the path is
   found by a search of the whole tree, not by descending through the nodes
   whose span holds the cursor.
+- **An operator's Match is often under two keys**, the generic `OPER` and a
+  specific one (`postcircumfix`). The search visits `OPER` last, so the path
+  names the specific rule, the same on every run.
 - **The cursor's character** is the one under it, else the one before it, as at
   the end of the line; on a blank there is no path.
 - **When the input does not parse**, the path comes from the

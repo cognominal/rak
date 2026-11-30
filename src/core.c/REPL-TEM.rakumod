@@ -172,18 +172,230 @@ A twigil, after the sigil, says where the variable lives:
 
 # is a sigil only before a name: "# " starts a comment.
 »),))))),
+  Map.new((:name<pairs>,
+           :rules(<colonpair colonpair-variable quotepair key fatarrow term:sym<fatarrow> term:sym<colonpair>>),
+           :text(Map.new((:en(Q«Pairs and adverbs
+
+A pair is a key and a value. A colonpair used as a modifier is an adverb.
+
+  a => 1         :a(1), the key is quoted
+  :a(1)          a colonpair
+  :a<x y>        :a(("x", "y")), quote words
+  :a   :!a       :a(True), :a(False)
+  :3rd           :rd(3)
+  :$x  :@l  :%m  :&c    the key is the name: :x($x)
+  :~s  :#n       the rak sigils too
+
+Where they are used:
+
+  f :x, :y(2)            named arguments, for sub f(:$x, :$y)
+  f a, b, x => 1         => too, when the key is a bare word
+  sub f(:$x) { }         a named parameter
+  my %h = a => 1, b => 2 a hash from pairs
+  (:a, :b)->Map          a Map from pairs
+  %h.a:exists            subscript adverbs: :exists :delete :k :v :kv :p
+  m:i/abc/  q:w/a b/     regex and quote adverbs
+  \(1, :a)               a Capture: positionals and nameds
+
+A pair's key and value: $p->key and $p->value. $p.key is a dotty
+subscript and gives Nil.
+
+After a naked word, an adverb modifies that word: f a :x is an error.
+Write f :x a, or f a, :x.
+»),))))),
+  Map.new((:name<hotkeys>, :rules(()), :keys)),
+  Map.new((:name<subscripts>, :rules(<postcircumfix dotty-name-sugar dotty-numeric-index dotty-sigil-index dotty-quote-sugar>), :text(Map.new((:en(Q«Subscripts
+
+A subscript reads into an array, by position, or a hash, by key.
+
+  @a[0]  @a[*-1]      the first, the last
+  @a[1][0]            nested
+  %h<a>  %h{'a'}      a key, a computed key
+  %h<a b>             a slice: two values
+
+rak adds dotty subscripts, after a dot:
+
+  @a.1               @a[1]
+  %h.name            %h<name>
+  %h.'a b'           %h{'a b'}
+  %h."$k"            %h{"$k"}
+  %h.~k              %h{~k}, with my ~k
+  @a.#i              @a[#i], with my #i
+  %h.a.1             %h<a>[1], stacked
+  %h.b.c = 3         an lvalue: creates b
+  .5                 $_[5]; write 0.5 for the number
+
+Adverbs work on both: %h.a:exists, %h.a:delete, @a.1:k.
+
+A dot then a name is a subscript, not a method call: call methods with
+->meth or .meth(). $p.key is Nil, $p->key the pair's key.
+In a string, a dotty subscript is not interpolated: "{%h.a}".
+»),))))),
+  Map.new((:name<literals>,
+           :rules(<number numish integer decimal-number quote circumfix value>),
+           :text(Map.new((:en(Q«Literals
+
+Numbers:
+
+  42  1_000             Int
+  0x1f  0b101  0o17     Int in base 16, 2, 8
+  3.14  1/3             Rat: exact
+  1e3                   Num: floating point
+  2i  1+2i              Complex
+  <42>  <1/2>           IntStr, Rat
+
+Strings:
+
+  'it\'s'               no interpolation
+  "a $x {1 + 1}"        $x, @a[], %h<k>, "$x.uc()", {code}
+  "hi ~s, n=#n"         the rak sigils too
+  q:to/END/             a heredoc, up to a line END
+  ls foo                rak: a naked word is a string
+
+Lists of words:
+
+  <a b c>               ("a", "b", "c")
+  «a "b c" $x»          quoted words, interpolated
+  q:w/a b/              words, with a quote adverb
+
+Collections:
+
+  (1, 2)  ()            List
+  [1, 2]                Array
+  { a => 1 }  {}        Hash
+  set(1, 2)             Set
+  1..3  1..^3  ^3       Range
+  /ab+/  rx/a/          Regex
+  \(1, :a)              Capture
+
+Pairs have their own section.
+»),))))),
+  Map.new((:name<shell>,
+           :rules(<rak-command rak-arg rak-piece rak-naked-word rak-tilde rak-alias rak-alias-word rak-redir statement-mod-redir redir-filename redir-naked-filename redir-quoted-filename redir-dquoted-filename redir-var-filename redir-url>),
+           :text(Map.new((:en(Q«Shell and irak
+
+Commands:
+
+  ls -l @files {1+1}    a command: @files gives one argument each
+  ^sort data.txt        ^ runs the program, not rak's sort
+  my $out = (ls)        its standard output, as a Str
+  ~(pwd)                the same
+  $?  @?                the last exit status, and every command's
+  cd dir  cd  cd -      builtins; type name lists its meanings
+  alias ll=ls -l        ll src runs ls -l src
+
+Redirections:
+
+  say 1 >out            write, >>out to append, 2>err
+  <in STMT              read $*IN from a file
+  %h <data.json         load: decode the file into %h
+  <data.json            load into $_
+
+irak:
+
+  Enter                 shows how irak reads the line
+  Enter again           runs it
+  $_                    the value of the previous submission
+  - .a                  shows .a, keeps $_
+  -                     alone: pins $_, again: unpins
+  !n  !!n  !p           rerun n, n's value into $_, page again
+  ~/.config/rak/init.rak    run before the first prompt
+
+Spacing is syntax: >out is a redirection, > out a comparison.
+»),))))),
 ;
 
 # The help sections and which one suits the cursor.
 class REPL::Help {
     method sections(--> List:D) { @REPL-HELP-SECTIONS.List }
 
-    # The text of the section $name in $language, else in English.
-    method text(Str:D $name, Str() $language --> Str) {
+    # The text of the section $name in $language, else in English. The
+    # hotkeys section is made from the key bindings %keys (TEM's .keys).
+    method text(Str:D $name, Str() $language, :%keys --> Str) {
         with @REPL-HELP-SECTIONS.first(*<name> eq $name) {
-            .<text>{$language} // .<text><en>
+            .<keys> ?? self.hotkeys(%keys || %(tem-default-keys()))
+                    !! (.<text>{$language} // .<text><en>)
         }
         else { Str }
+    }
+
+    # In the order the help lists them.
+    my constant ACTION-HELP = (
+        transcript => 'select the last submission',
+        prev       => 'select the previous submission',
+        next       => 'select the next submission',
+        fold       => 'fold or expand the output',
+        pull       => 'pull the submission into the input',
+        pager      => 'open the output in the pager',
+        copy       => 'copy the output (OSC 52)',
+        feedback   => 'hide or show the feedback lines',
+        mouse      => 'toggle the mouse',
+        palette    => 'open the command palette',
+        help       => 'open the palette on help',
+        page-up    => 'scroll the transcript up a page',
+        page-down  => 'scroll the transcript down a page',
+        half-up    => 'scroll up half a page',
+        half-down  => 'scroll down half a page',
+        input      => 'back to the input',
+    );
+
+    # The fixed keys of the input line, not in the config file.
+    my constant INPUT-KEYS = (
+        'Enter',            'submit the line',
+        'Alt-Enter',        'add a line',
+        '↑ ↓  Ctrl-P Ctrl-N', 'history, or the line above or below',
+        '← →  Ctrl-B Ctrl-F', 'move by a character',
+        'Ctrl-A  Ctrl-E',   'start, end of the line',
+        'Ctrl-K  Ctrl-U',   'delete to the end, to the start',
+        'Ctrl-W',           'delete a word back',
+        'Tab',              'complete, through fzf',
+        'Ctrl-R',           'atuin search',
+        'Ctrl-C',           'abort the line',
+        'Ctrl-D',           'exit on an empty line',
+        'Ctrl-Z',           'suspend irak',
+    );
+
+    # A key as the help shows it: Alt-\r is Alt-Enter, Ctrl-I is Tab.
+    sub key-shown(Str:D $k --> Str:D) {
+        given $k {
+            when "Alt-\r" | "Alt-\n"  { 'Alt-Enter' }
+            when 'Ctrl-M' | 'Ctrl-J'  { 'Enter' }
+            when 'Ctrl-I'             { 'Tab' }
+            when 'Escape' | 'Ctrl-['  { 'Esc' }
+            default                   { $k }
+        }
+    }
+    sub keys-shown($keys --> Str:D) { $keys.list.map(&key-shown).unique.join(' ') }
+
+    # The hotkeys section for the bindings %keys: each action with its
+    # keys, and its default keys when the config file changed them.
+    method hotkeys(%keys --> Str:D) {
+        my %default = tem-default-keys();
+        my @out = 'Hotkeys', '',
+          'The keys below are set in irak.toml, [keys.input] and',
+          '[keys.transcript]: transcript = [\'alt+k\', \'shift+pgup\'].', '';
+        my $changed;
+        for <input transcript> -> $section {
+            @out.push: $section eq 'input'
+              ?? 'From the input:' !! 'Once a submission is selected:';
+            @out.push: '';
+            for ACTION-HELP.grep({ %default{$section}{.key}:exists }) {
+                my $action = .key;
+                my $keys   = %keys{$section}{$action} // ();
+                my $line   = sprintf '  %-20s %s', keys-shown($keys) || '(none)', .value;
+                unless $keys.list eqv %default{$section}{$action}.list {
+                    $line ~= " (default {keys-shown(%default{$section}{$action})})";
+                    $changed = True;
+                }
+                @out.push: $line;
+            }
+            @out.push: '';
+        }
+        @out.push: 'Your config file changed the keys marked with a default.', ''
+          if $changed;
+        @out.push: 'Fixed keys of the input:', '';
+        @out.push: sprintf '  %-20s %s', .[0], .[1] for INPUT-KEYS.batch(2);
+        @out.join("\n") ~ "\n"
     }
 
     # The index of the section suggested for a cursor path (grammar rule
