@@ -2347,40 +2347,58 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
               && !nqp::stat(~$<abs>, nqp::const::STAT_ISDIR) }>
         ]
         <!before <[\w\-']>>
-        [ \h+ <!before '|' '-'? [ \h | \v ]> [ <rak-redir> || <rak-arg> ] ]* \h*
-        <?before ';' | '}' | ')' | \v | $ | '#' | <?{ nqp::ifnull(nqp::getlexdyn('$*RAK-PIPE'), 0) }> '|' '-'? [ \h | \v ]>
+        [ \h+ <!before '|' <!before '|'> > [ <rak-redir> || <rak-arg> ] ]* \h*
+        <?before ';' | '}' | ')' | \v | $ | '#' | <?{ nqp::ifnull(nqp::getlexdyn('$*RAK-PIPE'), 0) }> '|' <!before '|'> >
     }
 
-    # Pipelines (.rak syntax), see rak-plans/features/pipelines.md. A statement is
-    # a pipeline when it starts with a command, a load or a leading dotty
-    # subscript and has a spaced `|` on its line; `|` is then the pipe. Any
-    # expression starts one before `|-`, the pipe plain syntax
-    # cannot spell `|`: `['b', 'c'] |- ->elems`.
+    # Pipelines (.rak syntax), see rak-plans/features/pipelines.md and
+    # docs/adr/0011-pipe-is-always-the-pipe.md. In rak, `|` is always the
+    # pipe, never the `any` junction: a statement is a pipeline when it
+    # starts with a command, a load or a leading dotty subscript and a `|`
+    # follows, or when a `|` follows outside brackets, quotes and regexes.
     token rak-pipeline {
         :my $*RAK-PIPE := 1;
-        <?before \N*? [ \h '|' '-'? [ \h | \v ] | \h* \v \h* '|' '-'? \h ]>
+        <?before \N*? [ '|' | \v \h* '|' ]>
         [
         || <!before '<' <-[<>\n]>*? <-[<>\s]> '>' <![a..zA..Z_/'$]> >  # a word list
            :my $*RAK-LOAD := 1; '<' <?{ !self.after-ws($/) }> <load=.redir-filename>
         || <rak-command>
         || <?before '.' <-[.\s]> | '->' \w> <first=.EXPR>
-           # A variable, written without spaces, before a word that starts a
-           # stage: `@rows | top 1`, while `$a | $b` stays a junction.
-        || <?before <[$@%&]> <-[\s=]>+ <.rak-pipe-sep> <.rak-stage-start>> <first=.EXPR>
-        || <?{ self.rak-dash-pipe-ahead($/) }> <first=.rak-pipe-first>
-           <?before \h* '|-' | \h* \v \h* '|-'>
+        || <?{ self.rak-pipe-ahead($/) }> <first=.rak-pipe-first>
+           <?before <.rak-pipe-sep>>
         ]
         [ <.rak-pipe-sep> <rak-stage> ]+ \h*
         <?before ';' | '}' | ')' | \v | $ | '#'>
     }
 
-    # Whether a spaced `|-` follows in this statement, outside brackets and
-    # quotes, on this line or at the start of a line that continues it. Checked
-    # before the first stage is parsed: that parse declares what it declares.
-    method rak-dash-pipe-ahead($m) {
+    # Whether the character at $p ends a term that is no bare word: a
+    # variable, a number, a method name, a closing bracket or quote. After
+    # one, `/` divides and ` |x` pipes; elsewhere `/` opens a regex and
+    # ` |x` is the prefix slip.
+    method rak-term-end(str $t, int $p) {
+        my str $c := nqp::substr($t, $p, 1);
+        return 1 if nqp::index(')]}"\'>', $c) >= 0;
+        return 0 unless nqp::iscclass(nqp::const::CCLASS_WORD, $t, $p);
+        my int $w := $p;
+        my int $digits := 1;
+        while $w >= 0 && (nqp::iscclass(nqp::const::CCLASS_WORD, $t, $w)
+                          || nqp::substr($t, $w, 1) eq '-') {
+            $digits := 0 unless nqp::iscclass(nqp::const::CCLASS_NUMERIC, $t, $w);
+            $w--;
+        }
+        $digits || ($w >= 0 && nqp::index('$@%&~#.>!*', nqp::substr($t, $w, 1)) >= 0)
+    }
+
+    # Whether a pipe follows in this statement, outside brackets, quotes,
+    # regexes and comments, on this line or at the start of a line that
+    # continues it. Checked before the first stage is parsed: that parse
+    # declares what it declares. Not a pipe: `||`, `+|`, `~|`, `?|`, and a
+    # `|` in term position, the prefix slip (`f |@a`).
+    method rak-pipe-ahead($m) {
         my str $t := self.target();
         my int $n := nqp::chars($t);
-        my int $i := $m.pos();
+        my int $start := $m.pos();
+        my int $i := $start;
         my int $depth := 0;
         while $i < $n {
             my str $c := nqp::substr($t, $i, 1);
@@ -2399,16 +2417,50 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
             }
             elsif $depth == 0 {
                 return 0 if $c eq ';';
-                if $c eq '|' && nqp::substr($t, $i + 1, 1) eq '-'
-                  && nqp::iscclass(nqp::const::CCLASS_WHITESPACE, $t, $i - 1)
-                  && ($i + 2 >= $n || nqp::iscclass(nqp::const::CCLASS_WHITESPACE, $t, $i + 2)) {
-                    return 1;
+                my int $p := $i - 1;
+                $p-- while $p >= $start && nqp::iscclass(nqp::const::CCLASS_BLANK, $t, $p);
+                if $c eq '#' && ($i + 1 >= $n
+                    || nqp::iscclass(nqp::const::CCLASS_WHITESPACE, $t, $i + 1)) {
+                    $i++ while $i + 1 < $n && !nqp::iscclass(nqp::const::CCLASS_NEWLINE, $t, $i + 1);
                 }
-                if nqp::iscclass(nqp::const::CCLASS_NEWLINE, $t, $i) {
+                elsif $c eq '/' && ($p < $start || !self.rak-term-end($t, $p)) {
+                    # A regex: `/…/`, `rx/…/`, `m:i/…/`; `s/…/…/` and
+                    # `tr/…/…/` have two parts.
+                    my int $w := $i - 1;
+                    $w-- while $w >= $start && (nqp::iscclass(nqp::const::CCLASS_WORD, $t, $w)
+                                               || nqp::substr($t, $w, 1) eq ':');
+                    my str $word := nqp::substr($t, $w + 1, $i - $w - 1);
+                    my int $colon := nqp::index($word, ':');
+                    $word := nqp::substr($word, 0, $colon) if $colon >= 0;
+                    my int $parts := $word eq 's' || $word eq 'S' || $word eq 'tr'
+                      || $word eq 'TR' ?? 2 !! 1;
+                    while $parts > 0 {
+                        $i++;
+                        $i++ while $i < $n && nqp::substr($t, $i, 1) ne '/'
+                          && !nqp::iscclass(nqp::const::CCLASS_NEWLINE, $t, $i);
+                        return 0 unless $i < $n && nqp::substr($t, $i, 1) eq '/';
+                        $parts--;
+                    }
+                }
+                elsif $c eq '|' {
+                    if nqp::substr($t, $i + 1, 1) eq '|' {
+                        $i++;
+                    }
+                    elsif $p >= $start && $p == $i - 1 {
+                        return 1 if nqp::index('+~?^,=|', nqp::substr($t, $p, 1)) < 0;
+                    }
+                    elsif $p >= $start && ($i + 1 >= $n
+                        || nqp::iscclass(nqp::const::CCLASS_WHITESPACE, $t, $i + 1)
+                        || self.rak-term-end($t, $p)) {
+                        return 1;
+                    }
+                }
+                elsif nqp::iscclass(nqp::const::CCLASS_NEWLINE, $t, $i) {
                     my int $k := $i + 1;
                     $k++ while $k < $n && nqp::iscclass(nqp::const::CCLASS_BLANK, $t, $k);
-                    return 0 unless nqp::substr($t, $k, 2) eq '|-';
-                    $i := $k - 1;
+                    return 0 unless nqp::substr($t, $k, 1) eq '|'
+                      && nqp::substr($t, $k + 1, 1) ne '|';
+                    return 1;
                 }
             }
             $i++;
@@ -2416,29 +2468,18 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
         0
     }
 
-    # The first stage of a pipeline started by `|-`: any expression, in which
-    # a spaced `|` stays a junction and only `|-` ends it.
+    # The first stage of a pipeline found by rak-pipe-ahead: any expression.
     token rak-pipe-first {
-        :my $*RAK-PIPE := 2;
+        :my $*RAK-PIPE := 1;
         <EXPR>
     }
 
-    # The pipe between stages, `|` or `|-`. A pipeline goes on to the next
-    # line when a line ends with the pipe or the next line starts with it.
+    # The pipe between stages. A pipeline goes on to the next line when a
+    # line ends with the pipe or the next line starts with it.
     token rak-pipe-sep {
-        || \h* '|' '-'? \h+ <!before \v>
-        || \h* '|' '-'? \h* \v \s*
-        || \h* \v \h* '|' '-'? \h+
-    }
-
-    # What can start a stage after a variable: a command (a topical
-    # routine among them), `->meth`, a decode or encode stage, a block.
-    token rak-stage-start {
-        || '^' <.identifier>
-        || '->' <.identifier>
-        || '{'
-        || [ 'from-' | 'to-' ] <[a..z]>
-        || <identifier> {} <!rak-tr-quote(~$<identifier>)> <!before <[\w\-'(]>> <?{ self.rak-is-command(~$<identifier>) }>
+        || \h* '|' <!before '|'> \h* <!before \v>
+        || \h* '|' <!before '|'> \h* \v \s*
+        || \h* \v \h* '|' <!before '|'> \h*
     }
 
     # After the identifier $id: `tr` or `TR` opening a transliteration,
@@ -2454,7 +2495,7 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
         || <rak-command>
            # A routine name alone: `| say` is say(input).
         || <routine=.identifier> <!before <[\w\-'(]>>
-           <?before \h* [ '|' '-'? \h | ';' | '}' | ')' | \v | $ | '#' ]>
+           <?before \h* [ '|' <!before '|'> | ';' | '}' | ')' | \v | $ | '#' ]>
            <?{ self.rak-routine-can(~$<routine>, 'signature') }>
         || <EXPR>
     }
@@ -3802,12 +3843,13 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
     token infix:sym«⊍»   { <sym> }
 
     # Iffy junctive or infixes
+    # In rak, `|` is the pipe (docs/adr/0011-pipe-is-always-the-pipe.md):
+    # it ends the expression in a pipeline, and is an error elsewhere.
     token infix:sym<|> {
         <sym>
-        # In a rak pipeline, a spaced | is the pipe, and so is |- anywhere in
-        # one; in the first stage of a pipeline started by |-, only |- is.
-        <!{ nqp::ifnull(nqp::getlexdyn('$*RAK-PIPE'), 0) == 1 && self.after-ws($/) }>
-        <!before <?{ nqp::ifnull(nqp::getlexdyn('$*RAK-PIPE'), 0) }> '-' [ \h | \v | $ ]>
+        [ <!{ $*RAK-SEMANTICS }>
+        || <!{ nqp::ifnull(nqp::getlexdyn('$*RAK-PIPE'), 0) }>
+           <.sorry('In rak, | is the pipe, not a junction: write any(…) instead')> ]
     }
     token infix:sym<^> { <sym> }
 
@@ -4467,7 +4509,7 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
     # argument, a pipe, an output redirection, or a comment (after a space,
     # since `.#i` is a subscript).
     token rak-format-end {
-        | \h* [ ';' | ',' | '}' | ')' | ']' | \v | $ | '|' '-'? \h | '>' ]
+        | \h* [ ';' | ',' | '}' | ')' | ']' | \v | $ | '|' <!before '|'> | '>' ]
         | \h+ '#'
     }
 
@@ -4481,7 +4523,7 @@ grammar Rak::Grammar is HLL::Grammar does Rak::Common {
         '->'
         <?before <.identifier>>
         <!before <.identifier> [ '::' <.identifier> ]* \s*
-          [ <[$@%&~\{*\\:]> | '|' <!before '-'? [ \h | \v | $ ]> | '#' <!before \s> ]>
+          [ <[$@%&~\{*\\:]> | '|' <!before \h | \v | $> | '#' <!before \s> ]>
         <methodop(Mu)>
     }
 

@@ -57,9 +57,9 @@ lazy `Seq` (or a `Supply` when the stream is asynchronous), so pipelines stream 
 of collecting everything first. Raku's feed operators (`==>`) already point in this
 direction.
 
-In shell syntax, `|` is the [pipe](../../GLOSSARY.md#pipe). In plain syntax
-it keeps its Raku meanings, the `any` junction (`1 | 2`) and the slip (`|@a`). Unlike `>`
-and `<`, spacing can't separate the two uses, so the syntax decides.
+In rak, an infix `|` is always the [pipe](../../GLOSSARY.md#pipe), never Raku's
+`any` junction, which is written `any(…)`; a `|` in front of a term is still the slip
+(`|@a`). See [ADR 0011](../../docs/adr/0011-pipe-is-always-the-pipe.md).
 
 ```rak
 git log --format=%an | ^sort | ^uniq -c  # all commands: a plain Unix pipe

@@ -3846,38 +3846,31 @@ octets passent intacts, et rak n'intervient pas.
 
 ### 12.5 Quand `|` est un tube
 
-`|` a d'autres sens en rak, hérités de Raku : `1 | 2` est une **jonction**, une valeur
-qui signifie « 1 ou 2 », et `|@a` glisse une liste
-([10.5](#105-des-boîtes-dans-des-boîtes--litémisation)). Pour garder ces sens, `|` n'est un tube
-que lorsque :
-
-1. la ligne *commence* comme un pipeline : par une commande, un chargement (`<fichier`),
-   ou un chemin pointé en tête (`.people`) ; et
-2. le `|` est espacé, avec une espace de chaque côté.
-
-Partout ailleurs, c'est une jonction. En particulier, une variable ne commence pas un
-pipeline :
+Toujours, espacé ou non, après n'importe quoi : une commande, un chargement, une
+variable, une expression quelconque.
 
 ```
 > my @names = 'Bo', 'Ada'
 [Bo Ada]
 > @names | ^sort
-Must specify something to sort
-```
-
-`@names | ^sort` est une jonction de `@names` et d'un appel à `sort` sans argument, qui
-échoue.
-
-Mettez la valeur dans le topique et partez de lui avec `.[]`, « tous les éléments du
-topique » :
-
-```
-> $_ = @names
-[Bo Ada]
-> .[] | ^sort
 Ada
 Bo
+> (1, 2, 3)|->elems
+3
 ```
+
+En Raku, un `|` infixe construit une **jonction**, une valeur qui signifie « 1 ou 2 ».
+rak y renonce au profit du tube : écrivez une jonction `any(1, 2)`. Ainsi `$x == 1|2`
+ne teste pas si `$x` vaut 1 ou 2 : il envoie `$x == 1` dans `2`, et affiche 2.
+Écrivez `$x == any(1, 2)`. Un `|` là où aucun tube ne peut être, comme dans les
+arguments d'un appel, `say(1 | 2)`, est une erreur qui le dit.
+
+Les autres usages de `|` gardent leur sens Raku :
+
+- **Un `|` devant un terme** glisse une liste
+  ([10.5](#105-des-boîtes-dans-des-boîtes--litémisation)) : `f |@a`, `(|@a, 3)`.
+- **Dans une regex**, `|` est l'alternative : `->grep(/Bo|Al/)`.
+- **`||`** est le « ou ».
 
 ### 12.6 Les pipelines comme valeurs
 
@@ -3997,12 +3990,11 @@ Avec un programme à la fin, sa sortie est redirigée, comme pour toute commande
 
 ### Résumé
 
-- Un pipeline relie des étapes par un `|` espacé : la sortie de chacune est l'entrée de
-  la suivante.
+- Un pipeline relie des étapes par un `|` : la sortie de chacune est l'entrée de la
+  suivante.
 - Les étapes sont des programmes (octets) ou des étapes rak (valeurs) : `->meth`,
   `.chemin`, `{ bloc }`, `nom args`, `from-json`, `from-jsonl`.
-- Un pipeline commence par une commande, un chargement ou un chemin pointé en tête.
-  Sinon, `|` est une jonction.
+- `|` est toujours le tube, après n'importe quoi. Une jonction s'écrit `any(…)`.
 - La sortie d'un programme devient des lignes paresseuses ; les valeurs rak deviennent
   des lignes ou du JSON Lines.
 - Entre parenthèses, un pipeline est une valeur.
@@ -4031,12 +4023,11 @@ Avec un programme à la fin, sa sortie est redirigée, comme pour toute commande
    `grep -c bash /etc/passwd`.
    </details>
 
-3. Pourquoi `@names | ^sort` ne trie-t-il pas ?
+3. Pourquoi `$x == 1|2` ne teste-t-il pas si `$x` vaut 1 ou 2 ?
    <details><summary>Réponse</summary>
 
-   Un pipeline doit commencer par une commande, un chargement ou un chemin pointé en
-   tête. Une variable n'en commence pas un, donc `|` est l'opérateur de jonction.
-   Écrivez `$_ = @names; .[] | ^sort`.
+   En rak, `|` est toujours le tube : ceci envoie `$x == 1` dans `2`. Écrivez
+   `$x == any(1, 2)`.
    </details>
 
 4. Enregistrez les membres de l'équipe en JSON Lines, à l'aide d'un pipeline, et comptez
@@ -5255,8 +5246,8 @@ sont ceux de Raku. `->list` est `.list`, `->clone` est `.clone`, `->deepmap(…)
 | `… | ->meth`, `… | .chemin`, `… | nom args` | les *feeds* `==>` sont ce qui s'en rapproche le plus : `@a ==> map(…) ==> my @b` |
 | `$?` pipefail, `@?` par étape | — |
 
-En Raku, `|` au début d'un pipeline serait une jonction. rak garde le sens de jonction
-partout où un pipeline ne commence pas ([12.5](#125-quand--est-un-tube)).
+En Raku, un `|` infixe est une jonction. En rak, c'est toujours le tube, et une
+jonction s'écrit `any(…)` ([12.5](#125-quand--est-un-tube)).
 
 ### Chapitre 13 : les cibles URL
 
@@ -5345,9 +5336,9 @@ enregistrements. ([11.4](#114-formats))
 Le sigil doit convenir au contenu : `@` pour un tableau, `%` pour un objet, `$` pour
 n'importe quoi. ([11.4](#114-formats))
 
-**`@names | ^sort` ne fait pas de tube.**
-Un pipeline commence par une commande, un chargement ou un chemin pointé en tête. Fixez
-le topique et écrivez `.[] | ^sort`. ([12.5](#125-quand--est-un-tube))
+**`$x == 1|2` donne 2.**
+`|` est toujours le tube : ceci envoie `$x == 1` dans `2`. Écrivez `$x == any(1, 2)`.
+([12.5](#125-quand--est-un-tube))
 
 **`$?` dit que le pipeline a échoué alors que la dernière commande a réussi.**
 `$?` est le premier échec du pipeline. `@?` contient le statut de chaque étape.

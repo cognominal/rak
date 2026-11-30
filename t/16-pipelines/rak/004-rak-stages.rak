@@ -17,8 +17,8 @@ $_ = <x y z>;
 is (.[1] | { $_->uc }), 'Y', 'a leading dotty starts a pipeline';
 is (.[] | ->elems), 3, '->meth on the whole stream, not per value';
 
-# Outside those starts, | keeps its Raku meanings.
-isa-ok (1 | 2), Junction, '1 | 2 is still a junction';
+# A junction is written any(…); a `|` in term position is the slip.
+isa-ok any(1, 2), Junction, 'any(1, 2) is a junction';
 my @a = 1, 2;
 is-deeply [|@a, 3], [1, 2, 3], '|@a is still a slip';
 

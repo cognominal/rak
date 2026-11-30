@@ -445,10 +445,9 @@ A non-zero exit status fails a `.rak` file; irak shows it.
 
 ## Pipelines
 
-A statement that starts with a command, a load (`<file`) or a leading dotty
-subscript is a pipeline when a spaced `|` follows. So is one that starts with a
-variable, when the word after `|` starts a stage. Any other expression starts
-one with `|-`, the pipe where `|` would be a junction. Commands and rak stages mix.
+In rak, `|` is always the pipe, never a junction: a statement is a pipeline when
+a `|` follows its first stage, a command, a load (`<file`), a dotty subscript, a
+variable or any expression. Commands and rak stages mix.
 
 ```rak
 ^printf 'b\na\nb\n' | ^sort | ^uniq -c   # commands: a Unix pipe
@@ -459,7 +458,7 @@ curl -s $url | .                        # show as indented JSON, like jq .
 .users | ^wc -l                         # values to a command: one line each,
                                         #   hashes as YAML
 @rows | sort-by size | get name | say   # a variable starts it; | say is say(input)
-[ 'b', 'c' ] |- ->elems                 # any expression, before |-: 2
+[ 'b', 'c' ] | ->elems                  # any expression: 2
 ls                                      # a line starting or ending with |
   | sort-by size -r                     #   goes on with the pipeline
 say +$?, +@?                            # first failure (else last); every command
@@ -495,14 +494,9 @@ Each stage gets the whole input, not one value at a time: use `map` for that.
   `->meth`.
 - `.$meth` and `.&f` are errors. When porting Raku, change them to `->$meth` and
   `->&f`.
-- `@names | ^sort` is a pipeline, `$a | $b` a junction: a variable starts a
-  pipeline only before `^cmd`, a command, `->meth`, `from-…`/`to-…` or a block.
-  Write the variable without spaces: `@rows->head(3) | select name`.
-- In a pipeline a spaced `|` is the pipe. For a junction there, write it
-  unspaced (`1|2`) or in parentheses (`(1 | 2)`). `any(1, 2)` as a stage gets the
-  input as its last argument.
-- `|-` followed by a space is always the pipe: `$x |- 3` no longer means
-  `any($x, -3)`. Write `$x | -3`.
+- `|` is the pipe, spaced or not: `$x == 1|2` pipes `$x == 1` into `2`. Write a
+  junction `any(1, 2)`; a `|` in a call's arguments, `say(1 | 2)`, is an error.
+  `f |@a` is still a slip.
 - `map .name` calls `.name` on `$_` right away. Write `map *.name` or
   `map { .name }`.
 - A pipeline ending in a rak stage needs its `;` at the end of the line, like any

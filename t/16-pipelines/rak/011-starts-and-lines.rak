@@ -10,7 +10,7 @@ plan 12;
 my @rows = ({ name => 'a', size => 1 }, { name => 'b', size => 2 });
 sub names is topical { $_->map(*<name>)->join(',') }
 
-# 1-4. A variable starts a pipeline when a stage-starting word follows.
+# 1-4. A variable starts a pipeline.
 is (@rows | sort-by size -r | names), 'b,a', '1: @rows | topical command';
 my $data = { users => [{ name => 'x' }] };
 is ($data<users> | get name)->join, 'x', '2: a subscripted variable';
@@ -18,10 +18,10 @@ is (@rows | ->elems), 2, '3: before ->meth';
 is (@rows | to-json | ^tr -d ' \n'), '[{"name":"a","size":1},{"name":"b","size":2}]',
   '4: before to-json and a command';
 
-# 5-6. Otherwise | keeps its Raku meaning.
+# 5-6. So does any other term: `|` is always the pipe (ADR 0011).
 my $x = 1; my $y = 2;
-isa-ok ($x | $y), Junction, '5: $x | $y is a junction';
-isa-ok (1 | 2), Junction, '6: so is 1 | 2';
+is ($x | { $_ + $y }), 3, '5: $x | a block';
+is ($x | $y), 2, '6: $x | $y is $y, fed $x';
 
 # 7-8. A routine name alone is a stage (ticket 01).
 sub twice(\v) { v ~ v }

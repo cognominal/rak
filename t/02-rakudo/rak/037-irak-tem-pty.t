@@ -65,7 +65,7 @@ subtest 'a full-screen program gets the terminal' => {
 }
 
 subtest 'a rak value fed to a command' => {
-    my ($screen, @e) = session q[< b c a > |- ^sort], q[say 'done'];
+    my ($screen, @e) = session q[< b c a > | ^sort], q[say 'done'];
     is @e.elems, 2, 'two submissions';
     is @e[0]<output>, "a\nb\nc\n", 'its output goes into the transcript';
     is @e[1]<output>, "done\n", 'irak goes on';

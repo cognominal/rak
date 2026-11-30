@@ -3671,35 +3671,31 @@ untouched, and rak is not involved.
 
 ### 12.5 When `|` is a pipe
 
-`|` has other meanings in rak, inherited from Raku: `1 | 2` is a **junction**, a value
-meaning "1 or 2", and `|@a` slips a list ([10.5](#105-boxes-inside-boxes-itemization)).
-To keep these meanings, `|` is a pipe only when:
-
-1. the line *starts* like a pipeline: with a command, a load (`<file`), or a leading
-   dotty path (`.people`); and
-2. the `|` is spaced, with a space on both sides.
-
-Everywhere else it is a junction. In particular, a variable does not start a pipeline:
+Always, spaced or not, after anything: a command, a load, a variable, any
+expression.
 
 ```
 > my @names = 'Bo', 'Ada'
 [Bo Ada]
 > @names | ^sort
-Must specify something to sort
-```
-
-`@names | ^sort` is a junction of `@names` and a call to `sort` with no arguments, which
-fails.
-
-Set the topic and start from it with `.[]`, "all the elements of the topic":
-
-```
-> $_ = @names
-[Bo Ada]
-> .[] | ^sort
 Ada
 Bo
+> (1, 2, 3)|->elems
+3
 ```
+
+In Raku, an infix `|` builds a **junction**, a value meaning "1 or 2". rak gives that
+up for the pipe: write a junction `any(1, 2)`. So `$x == 1|2` does not test
+whether `$x` is 1 or 2: it pipes `$x == 1` into `2`, and shows 2. Write
+`$x == any(1, 2)`. A `|` where no pipe can be, as in a call's arguments,
+`say(1 | 2)`, is an error that says so.
+
+Other uses of `|` keep their Raku meanings:
+
+- **A `|` in front of a term** slips a list ([10.5](#105-boxes-inside-boxes-itemization)):
+  `f |@a`, `(|@a, 3)`.
+- **Inside a regex**, `|` is alternation: `->grep(/Bo|Al/)`.
+- **`||`** is "or".
 
 ### 12.6 Pipelines as values
 
@@ -3815,11 +3811,10 @@ With a program at the end, its output is redirected, as for any command:
 
 ### Recap
 
-- A pipeline joins stages with a spaced `|`: the output of each is the input of the next.
+- A pipeline joins stages with `|`: the output of each is the input of the next.
 - Stages are programs (bytes) or rak stages (values): `->meth`, `.path`, `{ block }`,
   `name args`, `from-json`, `from-jsonl`.
-- A pipeline starts with a command, a load or a leading dotty path. Otherwise `|` is a
-  junction.
+- `|` is always the pipe, after anything. A junction is written `any(…)`.
 - Program output becomes lazy lines; rak values become lines or JSON Lines.
 - In parentheses, a pipeline is a value.
 - Laziness and `SIGPIPE` let pipelines stop early.
@@ -3846,11 +3841,11 @@ With a program at the end, its output is redirected, as for any command:
    Or entirely with programs: `grep -c bash /etc/passwd`.
    </details>
 
-3. Why does `@names | ^sort` not sort?
+3. Why does `$x == 1|2` not test whether `$x` is 1 or 2?
    <details><summary>Answer</summary>
 
-   A pipeline must start with a command, a load, or a leading dotty path. A variable
-   does not start one, so `|` is the junction operator. Write `$_ = @names; .[] | ^sort`.
+   In rak, `|` is always the pipe: this pipes `$x == 1` into `2`. Write
+   `$x == any(1, 2)`.
    </details>
 
 4. Save the team's people as JSON Lines, using a pipeline, and count the records with
@@ -5025,8 +5020,8 @@ are Raku's. `->list` is `.list`, `->clone` is `.clone`, `->deepmap(…)` is `.de
 | `… | ->meth`, `… | .path`, `… | name args` | `==>` feeds are the closest: `@a ==> map(…) ==> my @b` |
 | `$?` pipefail, `@?` per stage | — |
 
-In Raku, `|` at the start of a pipeline would be a junction. rak keeps the junction
-meaning everywhere a pipeline does not start ([12.5](#125-when--is-a-pipe)).
+In Raku, an infix `|` is a junction. In rak it is always the pipe, and a junction is
+written `any(…)` ([12.5](#125-when--is-a-pipe)).
 
 ### Chapter 13: URL targets
 
@@ -5111,9 +5106,9 @@ JSON holds one value. Use a `.jsonl` file to append records.
 The sigil must fit the content: `@` for an array, `%` for an object, `$` for anything.
 ([11.4](#114-formats))
 
-**`@names | ^sort` doesn't pipe.**
-A pipeline starts with a command, a load or a leading dotty path. Set the topic and
-write `.[] | ^sort`. ([12.5](#125-when--is-a-pipe))
+**`$x == 1|2` gives 2.**
+`|` is always the pipe: this pipes `$x == 1` into `2`. Write `$x == any(1, 2)`.
+([12.5](#125-when--is-a-pipe))
 
 **`$?` says the pipeline failed though the last command succeeded.**
 `$?` is the first failure in the pipeline. `@?` has every stage's status.

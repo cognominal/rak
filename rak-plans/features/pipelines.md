@@ -14,29 +14,22 @@ git log --format=%an | ->unique            # a command, then a rak method on its
 
 ## When `|` is a pipe
 
-A statement is a pipeline when its first stage is a command, a
-[load](../../GLOSSARY.md#load) (`<file`) or a leading dotty subscript (`.users`, `.[]`),
-and a spaced `|` follows.
+In rak, `|` is always the pipe, never Raku's `any` junction
+([ADR 0011](../../docs/adr/0011-pipe-is-always-the-pipe.md)). A statement is a
+pipeline when a `|` follows its first stage, whatever that stage is: a command, a
+[load](../../GLOSSARY.md#load) (`<file`), a leading dotty subscript (`.users`,
+`.[]`), a variable, or any expression: `[ 'b', 'c' ] | ->elems` is 2.
 
-A variable starts a pipeline too when the word after the spaced `|` can start a stage:
-a `^cmd`, an external command, `->meth`, a topical command, `from-…`/`to-…` or a
-block. So `@names | ^sort` pipes, while `$a | $b` and `1 | 2` stay `any` junctions. The
-variable may be subscripted or call methods, written without spaces: `$data<users> |
-get name`, `@rows->head(3) | select name`. A junction with a command word on the
-right is written `$x | foo()` or `any($x, foo)`. Everywhere else `|` keeps its Raku
-meanings, and `|@a` is a slip.
-
-Any other expression starts a pipeline with `|-`, the pipe plain syntax
-cannot spell `|`: `[ 'b', 'c' ] |- ->elems` is 2.
-
-- `|-` must have whitespace on both sides. It is the loosest operator: `say $x |-
-  ->elems` pipes the value of `say $x`.
-- In the first stage, a spaced `|` stays a junction: `1 | 2 |- ->WHAT` is
-  `(Junction)`. After it, `|` and `|-` are both the pipe.
-- A `|-` counts only outside brackets and quotes. One inside parentheses makes a
-  pipeline of that group: `my @r = ((1, 2) |- ->elems)`.
-- A line starting with `|-` continues the pipeline, as one starting with `|` does.
-- It takes `$x |- 3` from Raku, where it is `any($x, -3)`; write `$x | -3`.
+- **Spaced or not**: `(1, 2, 3)|->elems` pipes, as `ls|wc` does in sh.
+- **It is the loosest operator**: `say $x | ->elems` pipes the value of `say $x`.
+- **Only outside brackets, quotes and regexes**: a `|` inside parentheses makes a
+  pipeline of that group, `my @r = ((1, 2) | ->elems)`; in a regex it is
+  alternation, `->grep(/a|b/)`.
+- **Not in term position**: `f |@a` and `(|@a, 3)` keep the slip; `||`, `+|`, `~|`,
+  `?|` and `(|)` keep their Raku meanings, and so does `|c` in a signature.
+- **A junction is written `any(…)`**: `$x == any(1, 2)`, `when any('a', 'b')`. A
+  `|` that cannot be a pipe, as in a call's arguments, `say(1 | 2)`, is an error
+  that says so. `&` (all) and `^` (one) stay infixes.
 
 A pipeline continues on the next line when the line ends with `|`, or when the next
 line starts with `|`:
@@ -153,12 +146,14 @@ A command whose reader went away gets SIGPIPE, as in a shell: `yes | head -2` an
 ## Implementation notes
 
 - Grammar and actions in `src/Rak/*` only: `rak-pipeline` and `rak-stage`. While a
-  pipeline is parsed, `$*RAK-PIPE` is set, and `infix:<|>` refuses a spaced `|` so that
-  `EXPR` stages stop at the pipe. Blocks and parentheses reset it.
-- A `|-` pipeline: `rak-dash-pipe-ahead` scans the statement for a `|-` outside
-  brackets and quotes before the first stage is parsed, since that parse would
-  declare what it declares even if the pipeline then failed. `rak-pipe-first`
-  parses the stage with `$*RAK-PIPE` at 2, where `infix:<|>` refuses only `|-`.
+  pipeline is parsed, `$*RAK-PIPE` is set, and `infix:<|>` fails so that `EXPR`
+  stages stop at the pipe. Blocks and parentheses reset it; with it unset, rak's
+  `infix:<|>` is an error.
+- A pipeline whose first stage is an expression: `rak-pipe-ahead` scans the
+  statement for a `|` outside brackets, quotes, regexes and comments, and not in
+  term position, before the first stage is parsed, since that parse would declare
+  what it declares even if the pipeline then failed. `rak-term-end` tells a term's
+  end from a bare word, for `/` (divide or regex) and ` |x` (pipe or slip).
 - Each stage becomes an expression around the previous one; `RAK-PIPE-END` wraps the
   whole and waits for the commands. Runtime in
   `src/core.c/Rakudo/Internals/RakFormat.rakumod`.

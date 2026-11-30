@@ -13,6 +13,7 @@ Raku must not.
 [cell](#cell) ·
 [command](#command) ·
 [command catalog](#command-catalog) ·
+[command palette](#command-palette) ·
 [counts line](#counts-line) ·
 [dotty subscript](#dotty-subscript) ·
 [dwim](#dwim) ·
@@ -23,6 +24,7 @@ Raku must not.
 [folded output](#folded-output) ·
 [format](#format) ·
 [formatter](#formatter) ·
+[history example](#history-example) ·
 [huff](#huff) ·
 [input redirection](#input-redirection) ·
 [interrupted submission](#interrupted-submission) ·
@@ -154,11 +156,23 @@ The ordered record of an irak prompt's submissions, each with its prompt, its ou
 TEM is on or not. TEM draws it; a later notebook would show the same record.
 _Avoid_: cooked buffer, scrollback, session log.
 
+<a id="history-example"></a>**history example**:
+A line irak places in the ↑/↓ history to teach one feature, with a trailing `# `
+comment saying what it shows. It belongs to the session only, and becomes an irak
+submission only when run.
+_Avoid_: example submission, seeded entry, demo line.
+
 <a id="tem"></a>**TEM**:
 Terminal editor mode: the irak prompt drawing its irak transcript full screen, so a past
 submission's prompt and output can still change after they were shown. Without TEM,
 irak writes to the terminal and what it wrote stays as it is.
 _Avoid_: full-screen mode, TUI mode.
+
+<a id="command-palette"></a>**command palette**:
+TEM's searchable menu of irak's own actions, such as adding the history examples or
+opening a help section. Its entries act on the irak prompt; they are not commands run
+by a submission.
+_Avoid_: menu, launcher, command catalog.
 
 <a id="stages-line"></a>**stages line**:
 In TEM, the line under a submission that shows, under each pipeline stage, what the
@@ -344,10 +358,8 @@ once per line or value of its input, with `$_` set to it, and outputs `$_` chang
 _Avoid_: map stage, sed stage.
 
 <a id="pipe"></a>**pipe**:
-The operator joining two pipeline stages, spelled `|` in shell syntax. In plain
-syntax, `|` keeps its Raku meanings (the `any` junction infix, the slip
-prefix), so the syntax, not spacing, decides what `|` is; there the pipe is
-spelled `|-`. Values pass between
+The operator joining two pipeline stages, spelled `|`: in rak, an infix `|` is
+always the pipe, never the `any` junction. Values pass between
 rak stages unchanged; where an external command meets a rak stage, bytes become lines
 (or decoded values when a format is given) and values become text (or are encoded in a
 format). Unlike redirection, a pipe connects stages rather than attaching a statement

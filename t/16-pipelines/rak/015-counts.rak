@@ -19,7 +19,7 @@ $n = (^printf "a\nb\nc\n" | ->grep(/<[ab]>/) | ->elems);
 is counts(), '3 2 1', 'lines a command read, values a stage output';
 
 RAK-STAGE-COUNTING(True);
-for ^3 { my @x = (<1 2 3 4 5> |- ->map(* * 2) |- ->head(2)) }
+for ^3 { my @x = (<1 2 3 4 5> | ->map(* * 2) | ->head(2)) }
 is counts(), '15 6 6', 'the runs of a stage add up';
 
 RAK-STAGE-COUNTING(True);
