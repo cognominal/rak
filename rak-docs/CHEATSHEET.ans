@@ -16,7 +16,7 @@ GLOSSARY.md.
 |---|---|
 | [1;33m./rak[0m file.rak | yes |
 | a [1m.rakmod[0m module [1muse[0md under [36m./rak[0m | yes |
-| [36m./rak[0m (REPL), [1;33m./rak[0m -e '…', stdin | yes. This is [1mirak[0m. |
+| [36m./rak[0m (REPL), [1;33m./rak[0m -e [32m'…'[0m, stdin | yes. This is [1mirak[0m. |
 | any [1mfile.rak[0m, run by [36m./rak[0m | yes |
 | [1m.raku[0m, [1m.rakumod[0m, [1m.pm6[0m files, even when run by [36m./rak[0m | no, plain Raku |
 | [1mRAKUDO_RAK_FRONTEND=1 RAKU_RAK_MODE=1 rakudo-m …[0m | same as [36m./rak[0m |
@@ -40,22 +40,22 @@ frontend) also honours both gates for now, until the rak code is removed from it
 
 | Raku | rak |
 |---|---|
-| [34msay[0m 'foo' | [34msay[0m [32mfoo[0m (naked string) |
+| [34msay[0m [32m'foo'[0m | [34msay[0m [32mfoo[0m (naked string) |
 | [1mf 'a', 'b'[0m | [1mf a b[0m (juxtaposed words are separate arguments) |
 | [1m%h<name>[0m | [1m%h.name[0m |
 | [1m@a[1][0m | [1m@a.1[0m |
-| [3;96m%h[0m{'a b'}, [1m%h{"$k"}[0m | [3;96m%h[0m.'a b', [1m%h."$k"[0m |
+| [3;96m%h[0m{[32m'a b'[0m}, [1m%h{"$k"}[0m | [3;96m%h[0m.[32m'a b'[0m, [1m%h."$k"[0m |
 | [1m%h{$k}[0m | [1m%h.~k[0m (with [1;3;95mmy[0m [3;96m~k[0m) |
 | [1m@a[$i][0m | [1m@a.#i[0m (with [1;3;95mmy[0m [3;96m#i[0m) |
 | [1m$_<name>[0m, [1m$_[1][0m | [1m.name[0m, [1m.1[0m |
 | [1m$obj.meth[0m (no arguments) | [1m$obj->meth[0m |
 | [1m.meth[0m (on [3;96m$_[0m) | [1m->meth[0m |
 | [1m$obj.$meth[0m, [1m$obj.&f[0m | [1m$obj->$meth[0m, [1m$obj->&f[0m |
-| [1m$obj.meth(1)[0m, [3;96m$obj[0m.meth: 1 | unchanged |
+| [1m$obj.meth(1)[0m, [3;96m$obj[0m.meth: [31m1[0m | unchanged |
 | [1;3;95mmy[0m str [3;96m$s[0m / [1;3;95mmy[0m int [3;96m$n[0m | [1;3;95mmy[0m [3;96m~s[0m / [1;3;95mmy[0m [3;96m#n[0m |
-| { [1;3;95mmy[0m [3;96m$*OUT[0m = [34mopen[0m 'f', :w; [34msay[0m 1 } | [34msay[0m 1 >[36mf[0m |
-| [34mspurt[0m 'f.json', [34mto-json[0m [3;96m@a[0m | [3;96m@a[0m >[36mf.json[0m |
-| [1;3;95mmy[0m [3;96m%h[0m = [34mfrom-json[0m [34mslurp[0m 'f.json' | [1;3;95mmy[0m [3;96m%h[0m <[36mf.json[0m |
+| { [1;3;95mmy[0m [3;96m$*OUT[0m = [34mopen[0m [32m'f'[0m, :w; [34msay[0m [31m1[0m } | [34msay[0m [31m1[0m >[36mf[0m |
+| [34mspurt[0m [32m'f.json'[0m, [34mto-json[0m [3;96m@a[0m | [3;96m@a[0m >[36mf.json[0m |
+| [1;3;95mmy[0m [3;96m%h[0m = [34mfrom-json[0m [34mslurp[0m [32m'f.json'[0m | [1;3;95mmy[0m [3;96m%h[0m <[36mf.json[0m |
 
 [1;4mWords: routine calls and naked strings[0m
 
@@ -63,8 +63,8 @@ An unquoted word that names a routine already known *at that point in the file*
 (your own [1msub[0ms or built-ins) calls it. No parentheses are needed: the words
 after it are its arguments.
 
-    [1;3;95msub[0m double($x) { [3;96m$x[0m * 2 }
-    [34msay[0m [34mdouble[0m 3                  [3;90m# 6[0m
+    [1;3;95msub[0m double($x) { [3;96m$x[0m * [31m2[0m }
+    [34msay[0m [34mdouble[0m [31m3[0m                  [3;90m# 6[0m
     [34msay[0m [34muc[0m [32mhello[0m                  [3;90m# HELLO[0m
 
 Any other word is a [1mnaked string[0m: a [1mStr[0m literal. That applies to a word that
@@ -75,9 +75,9 @@ starts with a letter or [1m_[0m, contains no whitespace, and is [1mnot[0m:
 - followed directly by [1m([0m (that is always a call, even before the declaration).
 
     [34msay[0m [32mfoo[0m                       [3;90m# foo[0m
-    [34msay[0m [32mfoo[0m; [1;3;95msub[0m foo { 42 }       [3;90m# foo  (foo not yet declared)[0m
-    [1;3;95msub[0m foo { 42 }; [34msay[0m [34mfoo[0m       [3;90m# 42   (foo is known: it is called)[0m
-    [34msay[0m bar(1); [1;3;95msub[0m bar($x) { [3;96m$x[0m + 1 }   [3;90m# 2[0m
+    [34msay[0m [32mfoo[0m; [1;3;95msub[0m foo { [31m42[0m }       [3;90m# foo  (foo not yet declared)[0m
+    [1;3;95msub[0m foo { [31m42[0m }; [34msay[0m [34mfoo[0m       [3;90m# 42   (foo is known: it is called)[0m
+    [34msay[0m bar([31m1[0m); [1;3;95msub[0m bar($x) { [3;96m$x[0m + [31m1[0m }   [3;90m# 2[0m
     [34msay[0m [32mlog123[0m                    [3;90m# log123[0m
 
 Juxtaposed words are separate positional arguments, as in a shell:
@@ -85,9 +85,9 @@ Juxtaposed words are separate positional arguments, as in a shell:
     [1;3;95msub[0m n(*@a) { [3;96m@a[0m->elems }
     [34mn[0m [32mfoo[0m [32mbar[0m [32mbaz[0m                 [3;90m# 3[0m
     [34mn[0m [32mfoo[0m, [32mbar[0m [32mbaz[0m                [3;90m# 3: commas mix in[0m
-    [34mn[0m (1 + 3) [32mthings[0m              [3;90m# 2: a parenthesised term, then a word[0m
+    [34mn[0m ([31m1[0m + [31m3[0m) [32mthings[0m              [3;90m# 2: a parenthesised term, then a word[0m
     [34mn[0m [32mtoto[0m eq [32mtoto[0m                [3;90m# 1: a word infix still wins[0m
-    [3;96m$x[0m = [34mn[0m [32mfoo[0m [32mbar[0m [1;3;95mif[0m 0           [3;90m# `if` is a statement modifier, not a word[0m
+    [3;96m$x[0m = [34mn[0m [32mfoo[0m [32mbar[0m [1;3;95mif[0m [31m0[0m           [3;90m# `if` is a statement modifier, not a word[0m
 
 [1;4mSpacing is syntax[0m
 
@@ -100,9 +100,9 @@ the next word is redirection, not an infix:
 
 [1;4mNew sigils: `~` (native `str`) and `#` (native `int`)[0m
 
-    [1;3;95mmy[0m [3;96m~s[0m = "hello";   [1;3;95mmy[0m [3;96m#n[0m = 5;
-    [3;96m~s[0m ~ '!'           [3;90m# ~s reads the variable[0m
-    "hi ~s, n=#n"      [3;90m# both interpolate in "…"[0m
+    [1;3;95mmy[0m [3;96m~s[0m = [32m"hello"[0m;   [1;3;95mmy[0m [3;96m#n[0m = [31m5[0m;
+    [3;96m~s[0m ~ [32m'!'[0m           [3;90m# ~s reads the variable[0m
+    [32m"hi ~s, n=#n"[0m      [3;90m# both interpolate in "…"[0m
     [1;3;95mmy[0m [3;96m~e[0m;  [1;3;95mmy[0m [3;96m#z[0m;     [3;90m# defaults are "" and 0, never undefined[0m
     [1;3;95msub[0m f(~x, #y) { … }
 
@@ -110,9 +110,9 @@ the next word is redirection, not an infix:
 - [1mwhere[0m and [1mstate[0m fail, the same way they fail on Raku's [1mstr[0m and [1mint[0m.
 - [1m~foo[0m with no space is the variable, not "stringify [1mfoo()[0m". Write [1m~ foo()[0m or [1mfoo()->Str[0m for the old meaning.
 - [1m#[0m followed by an identifier is a variable, not a comment. Comments need a space
-  or a non-identifier character: [1m# note[0m, [1m#----[0m. An undeclared [1m#oops[0m is a
+  or a non-identifier character: [3;90m# note[0m, [1m#----[0m. An undeclared [1m#oops[0m is a
   compile error.
-- Unaffected: [1m~42[0m, [1m'a' ~ 'b'[0m, [1m~~[0m, [1m~=[0m, [1m$~MAIN[0m.
+- Unaffected: [1m~42[0m, [32m'a'[0m ~ [32m'b'[0m, [1m~~[0m, [1m~=[0m, [1m$~MAIN[0m.
 
 [1;4mDotty subscripts[0m
 
@@ -121,7 +121,7 @@ the next word is redirection, not an infix:
 | rak | Raku |
 |---|---|
 | [1m%h.name[0m | [1m%h<name>[0m |
-| [3;96m%h[0m.'a b' | [3;96m%h[0m{'a b'} |
+| [3;96m%h[0m.[32m'a b'[0m | [3;96m%h[0m{[32m'a b'[0m} |
 | [1m%h."$k"[0m, [1m%h."id-{~n}"[0m | [1m%h{"$k"}[0m, [1m%h{"id-{~n}"}[0m (interpolates) |
 | [1m@a.1[0m | [1m@a[1][0m |
 | [1m%h.~k[0m | [1m%h{~k}[0m |
@@ -129,7 +129,7 @@ the next word is redirection, not an infix:
 | [1m%h.toto.#i[0m | [1m%h<toto>[#i][0m |
 | [1m@a.1.0[0m, [1m%h.users.1.name[0m | [1m@a[1][0][0m, [1m%h<users>[1]<name>[0m |
 
-They stack, and all of them are lvalues: [3;96m%h[0m.x = 3, [3;96m@a[0m.0 = 9, [3;96m@a[0m.1.1 = 9.
+They stack, and all of them are lvalues: [3;96m%h[0m.x = [31m3[0m, [3;96m@a[0m.0 = [31m9[0m, [3;96m@a[0m.1.1 = [31m9[0m.
 
 [1m%h.$key[0m is an error. Write [1m%h."$key"[0m for a subscript by a [1m$[0m variable,
 and [1m%h->$key[0m for Raku's indirect method call.
@@ -142,8 +142,8 @@ method name call.
 
     [32mFoo[0m->new            [3;90m# parameterless call: use ->[0m
     [3;96m$f[0m->bar->baz
-    [3;96m$f[0m.baz(5)           [3;90m# with arguments, . still calls[0m
-    [3;96m$f[0m.baz: 5
+    [3;96m$f[0m.baz([31m5[0m)           [3;90m# with arguments, . still calls[0m
+    [3;96m$f[0m.baz: [31m5[0m
     [3;96m%h[0m.keys()           [3;90m# empty parens also call[0m
     [3;96m$x[0m->[3;96m$meth[0m           [3;90m# indirect call: Raku's $x.$meth[0m
     $x->&f(1)           [3;90m# Raku's $x.&f(1)[0m
@@ -158,9 +158,9 @@ method name call.
 
 With nothing before it, the dotty form applies to [3;96m$_[0m:
 
-    [1;3;95mgiven[0m { a => 1, b => [5, 6] } {
+    [1;3;95mgiven[0m { a => [31m1[0m, b => [[31m5[0m, [31m6[0m] } {
         .a          [3;90m# $_<a>[0m
-        ."a"        [3;90m# $_{"a"}[0m
+        .[32m"a"[0m        [3;90m# $_{"a"}[0m
         .b.1        [3;90m# $_<b>[1][0m
         ->elems     [3;90m# $_.elems[0m
         .keys()     [3;90m# still a method call[0m
@@ -174,7 +174,7 @@ redirection[0m (<[36mfile[0m STMT) and [1mload[0m (LVALUE <[36mfile[0m, o
 The operator touches its target, which is a naked string, a quoted string or a
 variable. A naked target that starts with a digit ([1m>123.txt[0m) is not a target,
 except for a load: [3;96m$a[0m <5 loads the file [1m5[0m and warns at compile time. Write
-[3;96m$a[0m < 5 to compare.
+[3;96m$a[0m < [31m5[0m to compare.
 
 | Form | Meaning |
 |---|---|
@@ -187,9 +187,9 @@ except for a load: [3;96m$a[0m <5 loads the file [1m5[0m and warns at compil
 
     [34msay[0m [32mfoo[0m >[36mout.txt[0m              [3;90m# "foo\n"[0m
     [34mprint[0m [32mfoo[0m >[36mout.txt[0m            [3;90m# "foo": the routine keeps its own behaviour[0m
-    [34mprint[0m 'a', 'b' >>[36mlog.txt[0m
+    [34mprint[0m [32m'a'[0m, [32m'b'[0m >>[36mlog.txt[0m
     [34mnote[0m [32moops[0m >[36mx.txt[0m              [3;90m# stderr is not captured; x.txt is empty[0m
-    [1;3;95mfor[0m 1..3 { [34msay[0m [3;96m$_[0m >>[36mn.txt[0m }   [3;90m# the outer $_ is visible[0m
+    [1;3;95mfor[0m [31m1[0m..[31m3[0m { [34msay[0m [3;96m$_[0m >>[36mn.txt[0m }   [3;90m# the outer $_ is visible[0m
     <[36min.txt[0m [34msay[0m [3;96m$*IN[0m->slurp
     <[36min.txt[0m [3;96m$n[0m = [3;96m$*IN[0m->lines->elems
 
@@ -207,7 +207,7 @@ A target's extension picks its [1mformat[0m. Any other extension is plain text
     [3;96m@a[0m >[36ma.json[0m          [3;90m# pretty JSON: 2-space indent, sorted keys, trailing \n[0m
     [3;96m%h[0m >[36mh.json[0m
     [3;96m$x[0m >[36mx.json[0m          [3;90m# "hi"[0m
-    1/3 >[36mr.json[0m         [3;90m# 0.3333333333333333[0m
+    [31m1[0m/[31m3[0m >[36mr.json[0m         [3;90m# 0.3333333333333333[0m
     [3;96m@a[0m >[36ma.jsonl[0m         [3;90m# one compact record per element[0m
     [3;96m%r[0m >>[36mr.jsonl[0m        [3;90m# appends one record[0m
     [3;96m$x[0m >[36mx.txt[0m           [3;90m# plain target + no output = empty file[0m
@@ -216,7 +216,7 @@ A target's extension picks its [1mformat[0m. Any other extension is plain text
 re-encoded in standard form. Relaxed input (unquoted keys, single quotes, trailing
 commas) is accepted.
 
-    [34mprint[0m q[{ a: 'a', }] >[36mt.json[0m   [3;90m# {\n  "a": "a"\n}\n[0m
+    [34mprint[0m [32mq[{ a: 'a', }][0m >[36mt.json[0m   [3;90m# {\n  "a": "a"\n}\n[0m
     [34msay[0m [3;96m@a[0m >[36mt.json[0m                 [3;90m# dies: the gist "[1 2 3]" is not JSON[0m
 
 [1mLoad[0m:
@@ -248,7 +248,7 @@ interpolates [3;96m$name[0m; anything more complex goes in double quotes.
     [1;3;95mmy[0m [3;96m%u[0m <[36mhttps://api.github.com/users/$user[0m    [3;90m# GET, JSON by Content-Type[0m
     <[36mhttps://api.github.com/repos/rakudo/rakudo[0m; [34msay[0m .stargazers_count
     [1;3;95mmy[0m [3;96m%r[0m <[36m"https://api.github.com/{$path}?per_page=5"[0m
-    [1;3;95mmy[0m [3;96m%i[0m = title => 'Test'
+    [1;3;95mmy[0m [3;96m%i[0m = title => [32m'Test'[0m
     [3;96m%i[0m >[36mhttps://api.github.com/repos/OWNER/REPO/issues[0m   [3;90m# POST; value: the new issue[0m
     echo '{"body": "hi"}' >https://…/comments           [3;90m# a command's output, POSTed[0m
 
@@ -275,7 +275,7 @@ Requests go through [1mcurl[0m; without it, through [1mHTTP::UserAgent[0m (R
 
     $ ./rak
     Welcome to irak, the rak shell.
-    [0] > {a => 1, b => [5, 6]}
+    [0] > {a => [31m1[0m, b => [[31m5[0m, [31m6[0m]}
     [1] > .b               [3;90m# $_ is the previous value[0m
     [5 6]
     [2] > .1
@@ -286,8 +286,8 @@ Requests go through [1mcurl[0m; without it, through [1mHTTP::UserAgent[0m (R
 
 ENTER twice runs a line. The first ENTER shows how irak reads it:
 
-- it inserts [1mmy[0m before the first use of an undeclared variable ([3;96m$x[0m = 1
-  becomes [1;3;95mmy[0m [3;96m$x[0m = 1), except in a string or for a likely typo;
+- it inserts [1mmy[0m before the first use of an undeclared variable ([3;96m$x[0m = [31m1[0m
+  becomes [1;3;95mmy[0m [3;96m$x[0m = [31m1[0m), except in a string or for a likely typo;
 - it colors each word: keyword, routine, command, naked string, or undeclared.
 
 A second ENTER on the same line within a second runs it. An empty or unfinished line,
@@ -298,17 +298,17 @@ colors off.
 [1mNil[0m or prints output leaves [3;96m$_[0m unchanged. So does one starting with [1m- [0m: the
 prefix is dropped, the value shown, and [3;96m$_[0m kept, to look around in it.
 
-    [0] > { a => { b => 42 }, c => 7 }
-    [1] > - .a          [3;90m# {b => 42}; $_ is still the hash[0m
-    [2] > - .a.b        [3;90m# 42[0m
-    [3] > .c            [3;90m# 7, and now $_ is 7[0m
+    [[31m0[0m] > { a => { b => [31m42[0m }, c => [31m7[0m }
+    [[31m1[0m] > - .a          [3;90m# {b => 42}; $_ is still the hash[0m
+    [[31m2[0m] > - .a.b        [3;90m# 42[0m
+    [[31m3[0m] > .c            [3;90m# 7, and now $_ is 7[0m
 
 A lone [1m-[0m pins the topic, and a second one unpins it. A comment may follow it
 ([1m- # pin[0m), but - [3;96m#n[0m shows the native int [1m#n[0m. While pinned, the prompt ends
 in [1m-[0m and submissions show their values but [3;96m$_[0m stays, except after [1m!!n[0m or a
 submission starting with [1m! [0m.
 
-    [0] > { a => { b => 42 }, c => 7 }
+    [[31m0[0m] > { a => { b => [31m42[0m }, c => [31m7[0m }
     [1] > -             [3;90m# irak: topic pinned[0m
     [1] >- .a           [3;90m# {b => 42}; $_ is still the hash[0m
     [2] >- ! .a         [3;90m# {b => 42}, now $_, still pinned[0m
@@ -372,13 +372,13 @@ routines and variables are seen by every submission. [1;33m./rak[0m --no-init 
 A statement whose first word is followed by more words runs a command; so does a
 lone word naming a program on [3;96m$PATH[0m.
 
-    [1;33mls[0m -l [3;96m@files[0m "my file" {1+1}   [3;90m# external command; @files gives one argument each[0m
+    [1;33mls[0m -l [3;96m@files[0m [32m"my file"[0m {[31m1[0m+[31m1[0m}   [3;90m# external command; @files gives one argument each[0m
     [1;33m^sort[0m data.txt                 [3;90m# ^ forces the external command over rak's sort[0m
     [1;33m^nosuch[0m                        [3;90m# dies: nosuch: command not found[0m
     [1;3;95mmy[0m [3;96m$out[0m = [32mls[0m                   [3;90m# $out and $_ set to 'ls'[0m
     [1;3;95mmy[0m [3;96m$out[0m = ([1;33mls[0m)                 [3;90m# value used: standard output of ls command captured as a Str[0m
     ~([1;33mpwd[0m)                         [3;90m# same, in a contextualizer[0m
-    [34msay[0m $? == 0, $?->exitcode      [3;90m# $? is the last exit status, a Proc[0m
+    [34msay[0m $? == [31m0[0m, $?->exitcode      [3;90m# $? is the last exit status, a Proc[0m
     make 2>err >out >>log <in 2>&1 [3;90m# redirections, touching their target[0m
 
 A path is a command too: [36m./x[0m, [36m~/bin/x[0m, and [36m/bin/ls[0m when that file exists.
@@ -413,7 +413,7 @@ In rak, [1m|[0m is always the pipe, never a junction: a statement is a pipelin
 a [1m|[0m follows its first stage, a command, a load ([1m<file[0m), a dotty subscript, a
 variable or any expression. Commands and rak stages mix.
 
-    [1;33m^printf[0m 'b\na\nb\n' | [1;33m^sort[0m | [1;33m^uniq[0m -c   [3;90m# commands: a Unix pipe[0m
+    [1;33m^printf[0m [32m'b\na\nb\n'[0m | [1;33m^sort[0m | [1;33m^uniq[0m -c   [3;90m# commands: a Unix pipe[0m
     [1;33mgit[0m log --format=%an | ->unique         [3;90m# a command's output is a Seq of lines[0m
     <[36mdata.json[0m | .users | [34mmap[0m *.name;       [3;90m# rak stages only, as in jq[0m
     [1;33mcurl[0m -s [3;96m$url[0m | from-json | .items;      [3;90m# decode: from-json, from-jsonl[0m
@@ -421,7 +421,7 @@ variable or any expression. Commands and rak stages mix.
     .users | [1;33m^wc[0m -l                         [3;90m# values to a command: one line each,[0m
                                             [3;90m#   hashes as YAML[0m
     [3;96m@rows[0m | [1;33msort-by[0m size | [1;33mget[0m name | say   [3;90m# a variable starts it; | say is say(input)[0m
-    [ 'b', 'c' ] | ->elems                  [3;90m# any expression: 2[0m
+    [ [32m'b'[0m, [32m'c'[0m ] | ->elems                  [3;90m# any expression: 2[0m
     [1;33mls[0m                                      [3;90m# a line starting or ending with |[0m
       | [32msort-by[0m [32msize[0m -[32mr[0m                     [3;90m#   goes on with the pipeline[0m
     [34msay[0m +$?, +@?                            [3;90m# first failure (else last); every command[0m
@@ -437,7 +437,7 @@ variable or any expression. Commands and rak stages mix.
 
 A lone [1m.[0m is the formatter: on its own it shows the topic [3;96m$_[0m as indented JSON,
 colored on a terminal. Text input is read as JSON, else as rak data literals
-([1m{ :a, b => 1 }[0m), else as one string.
+({ :a, b => [31m1[0m }), else as one string.
 
 In irak, a load that decodes JSON shows its value the same way, so
 [1m<api.github.com/users/octocat[0m needs no [1m.[0m after it.
@@ -447,17 +447,17 @@ Each stage gets the whole input, not one value at a time: use [1mmap[0m for th
 [1;4mGotchas[0m
 
 - [1m.5[0m is [1m$_[5][0m, not a number. Write [1m0.5[0m.
-- [1m<a b>[0m word lists work at the top level ([1;3;95mmy[0m [3;96m@x[0m = <a b c>), but fail to
+- [32m<a b>[0m word lists work at the top level ([1;3;95mmy[0m [3;96m@x[0m = [32m<a b c>[0m), but fail to
   compile inside [1m(…)[0m or [1m[…][0m with "Unexpected closing bracket":
-  [1m[<a b>, <c d>][0m breaks. Use [1mqw[0m or quotes there.
+  [[32m<a b>[0m, [32m<c d>[0m] breaks. Use [1mqw[0m or quotes there.
 - [1mfoo[0m is a string until [1msub foo[0m has been parsed. Declare routines before you
   call them without parentheses, or call them with [1mfoo(…)[0m.
 - [1m.meth[0m without parentheses is now a subscript. When porting Raku, change it to
   [1m->meth[0m.
 - [1m.$meth[0m and [1m.&f[0m are errors. When porting Raku, change them to [1m->$meth[0m and
   [1m->&f[0m.
-- [1m|[0m is the pipe, spaced or not: [3;96m$x[0m == 1|2 pipes [3;96m$x[0m == 1 into [1m2[0m. Write a
-  junction [1many(1, 2)[0m; a [1m|[0m in a call's arguments, [1msay(1 | 2)[0m, is an error.
+- [1m|[0m is the pipe, spaced or not: [3;96m$x[0m == [31m1[0m|[31m2[0m pipes [3;96m$x[0m == [31m1[0m into [1m2[0m. Write a
+  junction any([31m1[0m, [31m2[0m); a [1m|[0m in a call's arguments, [1msay(1 | 2)[0m, is an error.
   [1mf |@a[0m is still a slip.
 - [34mmap[0m .name calls [1m.name[0m on [3;96m$_[0m right away. Write [34mmap[0m *.name or
   [34mmap[0m { .name }.

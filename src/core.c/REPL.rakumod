@@ -1101,6 +1101,17 @@ do {
                 elsif $key eq 'identifier' && $parent eq 'RakuAST::QuotedString' {
                     @spans.push: ($node.from, $node.to, 'naked-string');
                 }
+                # a quoted string, a word list (`<a b>`), a regex: whole, as
+                # the tree has no node inside an interpolating string
+                elsif $key eq 'quote'
+                  || $key eq 'circumfix' && $name eq 'RakuAST::QuotedString' {
+                    @spans.push: ($node.from, $node.to, 'string');
+                    return;
+                }
+                elsif $key eq 'number' {
+                    @spans.push: ($node.from, $node.to, 'number');
+                    return;
+                }
                 elsif $key eq 'longname' && $parent.starts-with('RakuAST::Call::Name') {
                     @spans.push: ($node.from, $node.to, 'routine');
                 }
@@ -1231,6 +1242,7 @@ do {
               ?? irak-match-spans($match, $prefix ?? ' ' x $prefix ~ $text !! $text, $keywords)
                    .map({ (.[0] - $prefix, .[1] - $prefix, .[2]) }).grep(*.[0] >= 0)
               !! irak-keyword-spans($text, $keywords);
+            @spans.append: self!irak-comment-spans($text, @spans) if nqp::isconcrete($match);
             for @hidden -> $name {
                 for irak-occurrences($text, $name) -> $at {
                     # undeclared, rather than variable
@@ -1529,14 +1541,10 @@ do {
         # the rule. The rules read the dynamic variables a whole parse sets.
         my constant IRAK-TOKEN-RULES = <variable rak-pipe-sep>;
         method !irak-token-path(Str:D $text, Int:D $at --> List:D) {
-            my $grammar := nqp::isnull($!grammar) ?? $!compiler.parsegrammar !! $!grammar;
-            my $*LEFTSIGIL = ''; my $*IN_DECL = ''; my $*IN-DECL = ''; my $*QSIGIL = '';
-            my $*IN_META = ''; my $*VAR; my $*R; my $*LANG; my $*CU; my $*DEFAULT-RW;
-            my $*IN_REGEX_ASSERTION = 0; my $*RAK-SEMANTICS = True;
             my $start = $at;
             loop {
                 for IRAK-TOKEN-RULES -> $rule {
-                    my Mu $m := try $grammar.parse($text, :$rule, :p($start));
+                    my Mu $m := self!irak-rule-at($rule, $text, $start);
                     if nqp::isconcrete($m) && $m.from <= $at < $m.to {
                         return (|irak-match-path($m, $at), $rule).List;
                     }
@@ -1545,6 +1553,42 @@ do {
                 $start--;
             }
             ()
+        }
+
+        # The grammar's $rule matched alone at $pos of $text, with the
+        # dynamic variables a whole parse would set; a type object when it
+        # does not match.
+        method !irak-rule-at(Str:D $rule, Str:D $text, Int:D $pos) is raw {
+            my $grammar := nqp::isnull($!grammar) ?? $!compiler.parsegrammar !! $!grammar;
+            my $*LEFTSIGIL = ''; my $*IN_DECL = ''; my $*IN-DECL = ''; my $*QSIGIL = '';
+            my $*IN_META = ''; my $*VAR; my $*R; my $*LANG; my $*CU; my $*DEFAULT-RW;
+            my $*IN_REGEX_ASSERTION = 0; my $*RAK-SEMANTICS = True;
+            my Mu $m := try $grammar.parse($text, :$rule, :p($pos));
+            $m
+        }
+
+        # The comments of a parsed text: the parse keeps no node for them,
+        # so the grammar's comment rule is matched at each `#` that no
+        # other span holds. The rule tells a comment from the `#` sigil.
+        method !irak-comment-spans(Str:D $text, @spans --> List:D) {
+            my @comments;
+            my $i = 0;
+            while ($i = $text.index('#', $i)).defined {
+                my $at = $i;
+                if @spans.first({ .[0] <= $at < .[1] }) {
+                    $i++;
+                    next;
+                }
+                my Mu $m := self!irak-rule-at('comment', $text, $at);
+                if nqp::isconcrete($m) && $m.to > $at {
+                    @comments.push: ($at, $m.to, 'comment');
+                    $i = $m.to;
+                }
+                else {
+                    $i++;
+                }
+            }
+            @comments.List
         }
 
         # The names of the nodes from the deepest one holding $pos up to

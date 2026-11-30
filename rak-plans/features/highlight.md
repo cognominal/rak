@@ -8,13 +8,11 @@ compiler will make, so a word that does not mean what the writer meant stands ou
 before anything runs.
 
 Status: WIP, NEEDSPEC. The convention is implemented in irak (cognominal/rak#1, branch
-`irak-feedback`) and in the terminal cheat sheet. The colors taken from vim-raku and
-the `[highlight]` table of the irak config file are done
-(`t/02-rakudo/rak/041-irak-highlight-config.t`). Still to do (SPEC):
-
-- the `string` and `number` classes in irak, and `comment` (only the cheat sheet has
-  it);
-- the cursor path on the expr line.
+`irak-feedback`) and in the terminal cheat sheet. The colors taken from vim-raku, the
+`[highlight]` table of the irak config file
+(`t/02-rakudo/rak/041-irak-highlight-config.t`) and the `string`, `number` and
+`comment` classes (`026-irak-feedback.t`) are done. Still to do (SPEC): the cursor
+path on the expr line.
 
 The irak command that shows the cheat sheet is planned, and the open questions at the
 end remain.
@@ -81,10 +79,14 @@ purple and cyan: the roles hold, the hues differ.
   `^grep` included) to the end of its name. Its arguments are not colored, except as
   strings, numbers and paths.
 - **naked-string:** an unquoted word read as a `Str` literal.
-- **string:** a quoted string, its quotes included. An interpolated variable in it
-  keeps the variable class.
-- **number:** a numeric literal.
-- **comment:** a comment, from its `#` (see the cheat sheet for when `#` starts one).
+- **string:** a quoted string, its quotes included, a word list (`<a b>`) and a regex
+  (`/x/`), as vim-raku colors them. It is colored whole: the parse has no node inside
+  an interpolating string, so `"a $b"` does not show `$b` as a variable.
+- **number:** a numeric literal: `42`, `0x1f`, `3.5e0`.
+- **comment:** a comment, from its `#` to the end of the line. The parse keeps no node
+  for comments, so the grammar's `comment` rule is matched at each `#` that no other
+  span holds; it tells a comment (`# n`) from the `#` sigil (`#n`). Only in a text
+  that parses.
 - **undeclared:** a variable that is not declared, at each of its occurrences.
 - **variable:** a declared variable, with any sigil (rak's `~` and `#` included) and
   twigil (`$*OUT`), and a variable used as a redirection target (`>$f`). A

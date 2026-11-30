@@ -8,7 +8,7 @@ use nqp;
 #
 # irak-feedback and irak-enter need no terminal, so they are called directly.
 
-plan 55;
+plan 59;
 
 %*ENV<RAKUDO_LINE_EDITOR> = 'none';   # keep the history file alone
 my $repl = REPL.new(nqp::getcomp('Raku'), {}, True);
@@ -30,11 +30,11 @@ is text('my $city = 1; say $ctiy'), 'my $city = 1; say $ctiy', 'no `my` for a li
 like spans('my $city = 1; say $ctiy'), / '$ctiy:undeclared' /, 'the typo is colored undeclared';
 is text('$b'),            'my $b',            'a variable alone';
 is text('say $x; $x = 1'), 'say my $x; $x = 1', 'the first occurrence, wherever it is';
-is spans('say $x; $x = 1'), 'say:routine my:keyword $x:variable $x:variable',
+is spans('say $x; $x = 1'), 'say:routine my:keyword $x:variable $x:variable 1:number',
   'the inserted `my` is a keyword';
 is text('$x + $y'),       'my $x + my $y',    'each variable';
 is text('$x == 1'),       '$x == 1',          'no `my` where it does not compile';
-is spans('$x == 1'),      '$x:undeclared',    'the variable is then colored undeclared';
+is spans('$x == 1'),      '$x:undeclared 1:number', 'the variable is then colored undeclared';
 is text('say "$x"'),      'say "$x"',         'nor in an interpolation';
 is text('~name = "a"'),   'my ~name = "a"',   'a rak string variable';
 is text('#n = 3; #n++'),  'my #n = 3; #n++',  'a rak integer variable';
@@ -61,13 +61,19 @@ is spans('ls ~root/x ~/y'), 'ls:command ~root/x:path ~/y:path', 'home directorie
 is spans('/bin/ls ~/y'), '/bin/ls:command ~/y:path', 'a command spelled as a path';
 is spans('ls >out 2>"e r" <in'), 'ls:command out:path "e r":path in:path',
   'redirection targets are paths';
-is spans('my $f; say 1 >$f'), 'my:keyword $f:variable say:routine $f:variable',
+is spans('my $f; say 1 >$f'), 'my:keyword $f:variable say:routine 1:number $f:variable',
   'a variable target is a variable';
-is spans('$x == 1'), '$x:undeclared', 'undeclared, not variable';
+is spans('$x == 1'), '$x:undeclared 1:number', 'undeclared, not variable';
 is spans('say ~(pwd)'), 'say:routine pwd:command', 'a contextualizer is not a variable';
 is spans('say if'),       'if:keyword',      'a keyword, though the parse fails';
-is spans('if 0 { } else { }'), 'if:keyword else:keyword', 'keywords inside a statement';
-is spans('sub f($x, #y) { 1 }'), 'sub:keyword', 'two parameters (a cycle in the Match)';
+is spans('if 0 { } else { }'), 'if:keyword 0:number else:keyword', 'keywords inside a statement';
+is spans('sub f($x, #y) { 1 }'), 'sub:keyword 1:number', 'two parameters (a cycle in the Match)';
+is spans('say "a b", <c d>, /x/'), 'say:routine "a b":string <c d>:string /x/:string',
+  'quoted strings, word lists and regexes are strings';
+is spans('say 42, 0x1f, 3.5e0'), 'say:routine 42:number 0x1f:number 3.5e0:number', 'numbers';
+is spans('ls -l # list them'), 'ls:command # list them:comment', 'a comment';
+is spans('my #n = 3; say #n # n'), 'my:keyword #n:variable 3:number say:routine #n:variable # n:comment',
+  'the grammar tells a comment from the # sigil';
 
 # compile-time code runs, silently
 is text('BEGIN say "noise"; $y := 2'), 'BEGIN say "noise"; my $y := 2',
@@ -100,7 +106,7 @@ subtest 'a continuation line' => {
     plan 3;
     my $fb = $repl.irak-enter('$m = 1 }', :before("if 1 \{\n"), :now(40));
     is $fb<text>, 'my $m = 1 }', 'only the line being edited is rewritten';
-    is words($fb), 'my:keyword $m:variable', 'spans are offsets in that line';
+    is words($fb), 'my:keyword $m:variable 1:number', 'spans are offsets in that line';
     is-deeply $repl.irak-enter('!3', :now(50)), True, 'a !n directive finishes';
 }
 
@@ -110,7 +116,7 @@ subtest 'the line editor hooks' => {
     my &on-finish = $repl.irak-on-finish;
     is on-finish('$k = 1'), 'my $k = 1', 'a first Enter gives the new buffer';
     is $repl.irak-colors<text>, 'my $k = 1', 'whose colors the input field reads';
-    is words($repl.irak-colors), 'my:keyword $k:variable', 'with their spans';
+    is words($repl.irak-colors), 'my:keyword $k:variable 1:number', 'with their spans';
     is-deeply on-finish('my $k = 1'), True, 'a second Enter finishes';
     nok $repl.irak-colors, 'and drops the colors';
 }
