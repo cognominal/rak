@@ -29,7 +29,8 @@ Status: WIP — tested by `t/02-rakudo/rak/020-irak-bang.t`, except TAB.
 
 ## History examples
 
-Status: TBD.
+Status: done (`REPL::HistoryExamples` in `src/core.c/REPL-TEM.rakumod`, tested by
+`t/02-rakudo/rak/039-irak-history-examples.t`).
 
 [History examples](../../GLOSSARY.md#history-example) are rak lines that irak puts on
 the ↑/↓ history to teach a beginner one feature each. Each ends in a `# ` comment, in
@@ -49,8 +50,10 @@ unchanged is safe: the comment is only a comment.
   any other history entry ends the tour.
 - They work with or without TEM, since only the history is involved; the palette that
   adds them on demand needs TEM.
-- The examples ship with rak, one file per irak language, one example per line:
-  [history-examples.en.rak](history-examples.en.rak) is the English draft. A test
-  checks that the code before the `# ` is the same in every language's file.
+- The examples ship in the CORE setting, one block per irak language (English, French,
+  Russian), one example per line, in `%REPL-HISTORY-EXAMPLES` of
+  `src/core.c/REPL-TEM.rakumod`; [history-examples.en.rak](history-examples.en.rak)
+  was the English draft. A test checks that the code before the `# ` is the same in
+  every language.
 - The rak series comes first, then the Raku one; each goes from simple to complex.
   The Raku series is written in rak spelling (`->meth`), since it runs in irak.

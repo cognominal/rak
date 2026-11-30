@@ -163,6 +163,7 @@ vi-style keys work too.
 | | `^u` `^d` | half page |
 | `Alt-f` | | feedback |
 | `Alt-m` | | mouse |
+| `Alt-x` `F1` | | palette |
 | `Esc` | `Esc` | back |
 
 - `Alt-k` or `Shift-PgUp` selects the last submission, which moves the focus to the
@@ -172,6 +173,7 @@ vi-style keys work too.
 - `Alt-o` opens the selected output in the pager, or the last one when none is
   selected; `Alt-y` copies it through OSC 52.
 - `Alt-Enter` pulls the selected submission into the input.
+- `Alt-x` or `F1` opens the [command palette](palette.md) (`palette` in `[keys.input]`).
 - `PgUp` and `PgDn` scroll the transcript; laptops give them as `Fn-↑` and `Fn-↓`.
 - `Alt-f` hides or shows the [feedback lines](irak-feedback.md); `Alt-m` toggles the mouse.
 - `Esc` gives the focus back to the input.

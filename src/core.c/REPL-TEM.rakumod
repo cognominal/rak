@@ -41,9 +41,92 @@ my sub tem-width(Str:D $g --> Int:D) {
     }
 }
 
+# The history examples (rak-plans/features/irak-history.md#history-examples):
+# one per line, in tour order, by irak language. The code before the `# ` is
+# the same in every language; only the comment is translated.
+# (Q«…» literals: a heredoc here breaks the CORE setting's compile.)
+my %REPL-HISTORY-EXAMPLES =
+  en => Q«uc hello   # a naked string, and uc called without parentheses
+{ name => 'Ada', langs => ['raku', 'rak'] }   # a hash literal: its value becomes the topic $_
+.langs.1   # dotty subscripts on the topic: $_<langs>[1]
+{ users => [{name => 'Ada', age => 36}, {name => 'Alan', age => 41}] } >team.json   # >file.json writes the value as JSON
+<team.json | .users | map *.name | say;   # load a file and pipe it through stages, as in jq
+0.1 + 0.2 == 0.3   # True: decimals are exact rationals, not floats
+[+] 1..100   # a reduction: + between every element, 5050
+sub greet(~who = 'world') { "hello ~who" }; greet Ada   # a ~ native string parameter with a default
+(1..Inf).grep(*->is-prime).head(5)   # a lazy infinite list, only computed as far as needed
+(1, 1, * + * ... *).head(10)   # a sequence where each term is built from the two before
+»,
+  fr => Q«uc hello   # une chaîne nue, et uc appelé sans parenthèses
+{ name => 'Ada', langs => ['raku', 'rak'] }   # un hachage littéral : sa valeur devient le topique $_
+.langs.1   # des indices pointés sur le topique : $_<langs>[1]
+{ users => [{name => 'Ada', age => 36}, {name => 'Alan', age => 41}] } >team.json   # >fichier.json écrit la valeur en JSON
+<team.json | .users | map *.name | say;   # charger un fichier et le faire passer par des étages, comme avec jq
+0.1 + 0.2 == 0.3   # True : les décimaux sont des rationnels exacts, pas des flottants
+[+] 1..100   # une réduction : + entre chaque élément, 5050
+sub greet(~who = 'world') { "hello ~who" }; greet Ada   # un paramètre chaîne native ~ avec une valeur par défaut
+(1..Inf).grep(*->is-prime).head(5)   # une liste infinie paresseuse, calculée juste autant qu'il le faut
+(1, 1, * + * ... *).head(10)   # une suite dont chaque terme est construit à partir des deux précédents
+»,
+  ru => Q«uc hello   # голая строка, и uc вызван без скобок
+{ name => 'Ada', langs => ['raku', 'rak'] }   # литерал хеша: его значение становится темой $_
+.langs.1   # точечные индексы по теме: $_<langs>[1]
+{ users => [{name => 'Ada', age => 36}, {name => 'Alan', age => 41}] } >team.json   # >файл.json записывает значение как JSON
+<team.json | .users | map *.name | say;   # загрузить файл и пропустить его через стадии, как в jq
+0.1 + 0.2 == 0.3   # True: десятичные дроби — точные рациональные числа, а не числа с плавающей точкой
+[+] 1..100   # свёртка: + между всеми элементами, 5050
+sub greet(~who = 'world') { "hello ~who" }; greet Ada   # параметр — нативная строка ~ со значением по умолчанию
+(1..Inf).grep(*->is-prime).head(5)   # ленивый бесконечный список, вычисляется ровно настолько, насколько нужно
+(1, 1, * + * ... *).head(10)   # последовательность, где каждый член строится из двух предыдущих
+»;
+
+# The history examples in a history (oldest first), shared by the line
+# editor and TEM. They sit at one place in it, pushed in reverse so that the
+# first Up shows the first; they are taken out before the history is saved.
+class REPL::HistoryExamples {
+    has $.history = [];
+    has @.lines;                 # in tour order
+    has Int $.at;                # the index of the last line in the history
+
+    # The irak languages, as code => its name in itself.
+    method languages(--> List:D) { (en => 'English', fr => 'Français', ru => 'Русский') }
+
+    # The history examples in $language, or in English when it has none.
+    method of(Str() $language --> List:D) {
+        (%REPL-HISTORY-EXAMPLES{$language} // %REPL-HISTORY-EXAMPLES<en>).lines.List
+    }
+
+    method added(--> Bool:D) { $!at.defined }
+
+    # Put @lines on the history, replacing those added before.
+    method add(@lines --> Nil) {
+        self.drop;
+        @!lines = @lines;
+        $!at    = $!history.elems;
+        $!history.append: @!lines.reverse;
+    }
+
+    # Take them out of the history.
+    method drop(--> Nil) {
+        with $!at {
+            $!history.splice($_, @!lines.elems)
+              if $!history.elems >= $_ + @!lines.elems;
+            $!at = Int;
+        }
+    }
+
+    # The tour position of the history entry at $index, or Nil when it is
+    # not a history example.
+    method ordinal(Int:D $index) {
+        return Nil without $!at;
+        my $o = @!lines.end - ($index - $!at);
+        0 <= $o <= @!lines.end ?? $o !! Nil
+    }
+}
+
 # The actions keys can be bound to (rak-plans/features/tem.md#keys).
 my constant TEM-ACTIONS = set <transcript prev next fold pull pager copy
-  page-up page-down half-up half-down input feedback mouse>;
+  page-up page-down half-up half-down input feedback mouse palette>;
 
 my sub tem-default-keys() {
     input => {
@@ -52,6 +135,7 @@ my sub tem-default-keys() {
         copy       => <Alt-y>,
         feedback   => <Alt-f>,
         mouse      => <Alt-m>,
+        palette    => <Alt-x F1>,
         page-up    => <PageUp>,
         page-down  => <PageDown>,
     },
@@ -158,6 +242,21 @@ class REPL::TEM {
     has      %!expanded;         # folding outputs that were expanded
     has      %!value-cache;      # value texts, by index and width
 
+    # the history examples (rak-plans/features/irak-history.md): those in
+    # $.history, and the tour: running a line recalled from one puts the
+    # next in the input.
+    has      $.examples;
+    has      $!tour;             # the example the input was recalled from
+    has      $!next-tour;        # the example the next input starts with
+    has Bool $!palette = False;  # a key asked for the command palette
+
+    submethod TWEAK() {
+        $!examples //= REPL::HistoryExamples.new(:$!history);
+    }
+
+    # Whether a key asked for the command palette, once.
+    method take-palette(--> Bool:D) { my $p = $!palette; $!palette = False; $p }
+
     # A new input at $prompt. $pending is the incomplete submission it
     # continues, which the input starts with.
     method begin(Str() :$prompt = '', Str :$pending --> Nil) {
@@ -175,7 +274,14 @@ class REPL::TEM {
         else {
             @!buf     = '';
             $!pending = False;
+            with $!next-tour -> $o {
+                if $o <= $!examples.lines.end {
+                    @!buf  = $!examples.lines[$o];
+                    $!tour = $o;
+                }
+            }
         }
+        $!next-tour = Nil;
         $!row = @!buf.end;
         $!col = @!buf[$!row].chars;
     }
@@ -224,9 +330,11 @@ class REPL::TEM {
     # The wheel: $d notches, up when negative.
     method wheel(Int:D $d --> Nil) { self!scroll-by(-3 * $d) }
 
+    # A history example run unchanged is still added: it is a submission.
     method add-history(Str:D $entry --> Nil) {
         $!history.push: $entry
-          if $entry ~~ /\S/ && !($!history && $!history[*-1] eq $entry);
+          if $entry ~~ /\S/ && !($!history && $!history[*-1] eq $entry
+                                && !$!examples.ordinal($!history.end).defined);
     }
 
     # The keys that act on the transcript, by section and action, as
@@ -275,6 +383,7 @@ class REPL::TEM {
             when 'input'     { self!to-input }
             when 'feedback'  { $!show-feedback = !$!show-feedback }
             when 'mouse'     { $!mouse = !$!mouse }
+            when 'palette'   { $!palette = True }
         }
     }
 
@@ -307,11 +416,15 @@ class REPL::TEM {
         given $k {
             # Enter typed ahead, before raw mode, arrives as Ctrl-J
             when 'Ctrl-M' | 'Ctrl-J' {
-                $!editing = False;
+                $!editing   = False;
+                $!next-tour = $!tour.defined && $!tour < $!examples.lines.end
+                  ?? $!tour + 1 !! Nil;
+                $!tour      = Nil;
                 return self.buffer;
             }
             when "Alt-\r" | "Alt-\n" { self!newline }
             when 'Ctrl-C' {
+                $!tour      = Nil;
                 $!cancelled = True if $!pending;
                 @!buf = '';
                 ($!row, $!col) = 0, 0;
@@ -440,12 +553,13 @@ class REPL::TEM {
             return without $!hist;
             if ++$!hist >= $n {
                 $!hist = Nil;
+                $!tour = Nil;
                 self!set-buffer($!draft // '');
+                return;
             }
-            else {
-                self!set-buffer($!history[$!hist]);
-            }
+            self!set-buffer($!history[$!hist]);
         }
+        $!tour = $!examples.ordinal($!hist);
     }
 
     # Tab: each Tab puts the next completion of the line in its place.

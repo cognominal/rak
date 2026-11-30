@@ -1,6 +1,8 @@
 # The command palette
 
-Status: TBD. Specified here; nothing is implemented.
+Status: WIP. Implemented: the palette with its first two entries, Alt-x/F1, the notice
+outside TEM. Not yet: `Help: <section>` entries and `Alt-h`, which wait for the help
+sections ([help](help.md)).
 
 The [command palette](../../GLOSSARY.md#command-palette) is TEM's searchable menu of
 irak's own actions, in the style of VS Code's and tuios's palettes. It is the way in for
@@ -32,7 +34,8 @@ features a beginner cannot guess the key of: the first entries add the
   session's ↑/↓ history, so that the first ↑ shows the first example. Running it again
   replaces the set: no duplicates. See [irak history](irak-history.md#history-examples).
 - **irak: pick language** offers English, French and Russian, and saves the choice in
-  the irak config file as `language: fr`. History examples already in the session are
+  the irak config file as `language = "fr"`. Without it, the language comes from
+  `$LC_ALL`, `$LC_MESSAGES` or `$LANG`, else English. History examples already in the session are
   replaced by the new language's. Help sections are shown in it from then on.
 - **Help: <section>** has one entry per section listed in [help](help.md).
 

@@ -70,7 +70,7 @@ do {
         has &.irak-tab is rw;           # line, cursor to the new line and cursor, or Nil
 
         method special-actions() {
-            set(|callsame.keys, 'resize', 'atuin-search', 'irak-complete')
+            set(|callsame.keys, 'resize', 'atuin-search', 'irak-complete', 'irak-palette')
         }
 
         method decoded() {
@@ -117,6 +117,7 @@ do {
             $action eq 'resize'       ?? self!resize
               !! $action eq 'atuin-search' ?? self!atuin-search
               !! $action eq 'irak-complete' ?? self!irak-complete
+              !! $action eq 'irak-palette' ?? self!irak-palette
               !! nextsame
         }
 
@@ -163,6 +164,16 @@ do {
             my $new = try tab($content, $pos);
             self.enter-raw-mode;
             $new ?? self!redraw($new[0], $new[1]) !! self!redraw($content, $pos);
+        }
+
+        # Alt-x outside TEM (rak-plans/features/palette.md): a notice, and the
+        # line as it was.
+        method !irak-palette(--> Nil) {
+            my $field   = self.input-field or return;
+            my $content = $field.buffer.contents;
+            my $pos     = $field.insert-cursor.pos;
+            self.output.print: "\nirak: the command palette needs TEM\n";
+            self!redraw($content, $pos);
         }
 
         # Draws the prompt and a new input field that holds $content, with
@@ -331,11 +342,14 @@ do {
                 $cli.atuin-search = -> $query { self.irak-atuin-search($query) };
                 $cli.bind-key('Ctrl-I', 'irak-complete');
                 $cli.irak-tab = -> $line, $pos { self.irak-tab($line, $pos) };
+                $cli.bind-key($_, 'irak-palette') for <Alt-x F1>;
             }
             $cli.load-history($.history-file);
         }
 
         method teardown-line-editor {
+            # irak: the history examples are not saved
+            self.?irak-drop-examples;
             $cli.save-history($.history-file);
         }
 
@@ -653,6 +667,9 @@ do {
         has Bool $!tem-osc133;          #   from before TEM
         # irak: rak's config and state folders were looked at this session.
         has Bool $!irak-dirs-made;
+        # irak: the history examples in the line editor's history
+        # (rak-plans/features/irak-history.md#history-examples).
+        has $!irak-examples;
 
         # irak OSC 133 shell integration (semantic prompt marks): A before
         # the prompt, B after it, C before a submission's output, D;<status>
@@ -911,6 +928,7 @@ do {
             my $where = ($url, $head).grep(*.chars).join(' @ ');
             my $line  = ($version ?? "rak v$version" !! '', $where).grep(*.chars).join(', ');
             "Welcome to irak, the rak shell." ~ ($line ?? "\n$line" !! '')
+              ~ "\nAlt-x opens the command palette."
         }
 
         # irak: the source of submission n when $line is exactly `!n`
@@ -1845,6 +1863,8 @@ do {
                 self!irak-make-dirs;
                 self!irak-startup-file(%adverbs) unless %adverbs<no-init>;
                 self!atuin-start;
+                # a first session: the history examples, to start from
+                self!irak-add-examples unless self.?irak-history;
             }
 
             $!osc133 = irak()
@@ -2353,6 +2373,7 @@ do {
                   :color(!%*ENV<NO_COLOR> && (%config<color> // True)),
                   :$!transcript,
                   :history(self.?irak-history // []),
+                  :examples(self.irak-examples),
                   :value-text(-> Mu $value, $format, $width {
                       self!tem-value-text($value, $format, $width)
                   }),
@@ -2526,6 +2547,7 @@ do {
                         self!tem-copy($text);
                     }
                     self!tem-suspend if $!tem.take-suspend;
+                    self!tem-palette if $!tem.take-palette;
                     self!tem-mouse($!tem.mouse);
                     if $r ~~ Str:D      { $result = $r; last }
                     elsif $r === False { last }
@@ -2605,6 +2627,37 @@ do {
             # the summary irak prints after paging is not wanted here
             self!tem-hand-over({ IrakPage.page($text, Nil, REPL::TEM::Collect.new) })
               if IrakPage.command;
+        }
+
+        # The command palette (rak-plans/features/palette.md): irak's own
+        # actions in fzf, off TEM's screen.
+        method !tem-palette(--> Nil) {
+            my @entries = 'History: add examples', 'irak: pick language';
+            my $i = self!tem-hand-over: {
+                try self.irak-fzf: Map.new((
+                  :items(@entries.map({ Map.new((:text($_),)) }).List),
+                  :prefix(''), :header('irak command palette')))
+            };
+            return without $i;
+            given @entries[$i] {
+                when 'History: add examples' { self!irak-add-examples }
+                when 'irak: pick language'   { self!irak-pick-language }
+            }
+        }
+
+        # Choose the irak language in fzf, and save it in the irak config
+        # file. The history examples already added change language too.
+        method !irak-pick-language(--> Nil) {
+            my @langs = REPL::HistoryExamples.languages;
+            my $i = self!tem-hand-over: {
+                try self.irak-fzf: Map.new((
+                  :items(@langs.map({ Map.new((:text("{.key}  {.value}"),)) }).List),
+                  :prefix(''), :header("irak language: {self!irak-language}")))
+            };
+            return without $i;
+            my $code = @langs[$i].key;
+            self!irak-config-set('language', $code);
+            self!irak-add-examples(:$code) if self.irak-examples.added;
         }
 
         # Runs &code with the terminal handed over: the normal screen, in
@@ -2820,11 +2873,54 @@ do {
               if (%c<count-pipes>:exists) && %c<count-pipes> !~~ Bool;
             drop('keys', 'must be a table')
               if (%c<keys>:exists) && %c<keys> !~~ Associative;
-            for %c.keys.grep({ $_ !(elem) <fold leave color count-pipes keys> }) {
+            drop('language', 'must be one of ' ~ REPL::HistoryExamples.languages.map(*.key).join(', '))
+              if (%c<language>:exists)
+              && ~%c<language> !(elem) REPL::HistoryExamples.languages.map(*.key);
+            for %c.keys.grep({ $_ !(elem) <fold leave color count-pipes keys language> }) {
                 note "irak: $file: unknown setting $_";
             }
             %c.Map
         }
+
+        # irak: set a top-level setting of the irak config file to a string,
+        # keeping the rest of the file as it is.
+        method !irak-config-set(Str:D $key, Str:D $value --> Nil) {
+            my $file  := RAK-XDG-DIR('config').add('irak.toml');
+            my @lines  = $file.f ?? $file.lines !! ();
+            my $line   = "$key = \"$value\"";
+            my $table  = @lines.first(*.starts-with('['), :k) // @lines.elems;
+            with @lines.head($table).first(/^ \h* $key \h* '=' /, :k) {
+                @lines[$_] = $line;
+            }
+            else {
+                @lines.unshift: $line;
+            }
+            $file.spurt: @lines.map(* ~ "\n").join;
+            CATCH { default { note "irak: cannot save $key in $file: {.message}" } }
+        }
+
+        # irak: the irak language (GLOSSARY.md#irak-language): the irak
+        # config file's, else $LANG's when irak has it, else English.
+        method !irak-language(--> Str:D) {
+            with self!irak-config()<language> { return ~$_ }
+            my $env = (%*ENV<LC_ALL> || %*ENV<LC_MESSAGES> || %*ENV<LANG> || '').substr(0, 2).lc;
+            REPL::HistoryExamples.languages.first(*.key eq $env) ?? $env !! 'en'
+        }
+
+        # irak: the history examples of the line editor's history (one
+        # object, shared with TEM).
+        method irak-examples() {
+            $!irak-examples //= REPL::HistoryExamples.new(:history(self.?irak-history // []))
+        }
+
+        # irak: put the history examples, in the irak language, on the
+        # history: the first Up shows the first.
+        method !irak-add-examples(Str :$code = self!irak-language --> Nil) {
+            self.irak-examples.add: REPL::HistoryExamples.of($code);
+            self.?irak-raw-input.?jump-to-history-end;
+        }
+
+        method irak-drop-examples(--> Nil) { .drop with $!irak-examples }
 
         # irak: run the startup file, $XDG_CONFIG_HOME/rak/init.rak, before
         # the first submission. It is not a submission: it has no number and
