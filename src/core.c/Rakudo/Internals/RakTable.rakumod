@@ -472,9 +472,10 @@ my class Rakudo::Internals::RakTable is implementation-detail {
         }
 
         my @widths = (($iw if @index), |@w, (1 if $cut));
-        my sub rule(@c) {
-            return Nil unless @c;
-            my ($l, $h, $j, $r) = @c;
+        # A mode without a top or bottom rule has Nil there.
+        my sub rule($c) {
+            return Nil without $c;
+            my ($l, $h, $j, $r) = @$c;
             ($outer ?? $l !! '') ~ @widths.map({ $h x ($_ + 2) }).join($j) ~ ($outer ?? $r !! '')
         }
         my sub line(@cells) {

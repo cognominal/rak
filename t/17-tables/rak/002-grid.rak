@@ -1,6 +1,6 @@
 use Test;
 
-plan 7;
+plan 8;
 
 # The grid: columns, missing cells, alignment, width, modes.
 
@@ -32,4 +32,15 @@ ok T->render(@rows, :color)->contains("\e[32;1m"), 'headers bold green';
     $*RAK-CONFIG.table.mode = 'ascii';
     $*RAK-CONFIG.table.index_mode = 'never';
     is T->render([{a => 1},]), "+---+\n| a |\n+---+\n| 1 |\n+---+", 'settings: ascii, no index';
+}
+
+# compact, light and none have no top or bottom rule
+subtest 'the modes without outer rules' => {
+    plan 3;
+    my $*RAK-CONFIG = T->default-config;
+    $*RAK-CONFIG.table.index_mode = 'never';
+    for <compact light none> -> $mode {
+        $*RAK-CONFIG.table.mode = $mode;
+        is T->render([{a => 1},])->lines->elems, $mode eq 'none' ?? 2 !! 3, $mode;
+    }
 }
