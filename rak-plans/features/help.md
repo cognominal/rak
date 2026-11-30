@@ -58,11 +58,17 @@ my $a; $a = 1        cursor on the second $
   whose span holds the cursor.
 - **The cursor's character** is the one under it, else the one before it, as at
   the end of the line; on a blank there is no path.
-- **When the input does not parse**, or would run code, the grammar's token
+- **When the input does not parse**, the path comes from the
+  [tentative parse](../../GLOSSARY.md#tentative-parse): the rules still open at
+  the error, and the children they had finished. On the second `$` of
+  `my $a; $a = (`, it is `sigil → variable → EXPR → statement → …`; on the `$`
+  of `say '$a' ~ (`, a quote, not a variable. This works for an error in the
+  middle of the line too, for the text before the error.
+- **Past the error, or when the input would run code**, the grammar's token
   rules `variable` and `rak-pipe-sep` alone are matched at the cursor's token,
-  with the dynamic variables a whole parse would set. The path is then that
-  rule's nodes: `sigil → variable` on `$a` of `$a = (`, `rak-pipe-sep` on `|`.
-  No regex stands in for the grammar. Why not a partial parse, and what this
-  cannot know: [ADR 0012](../../docs/adr/0012-cursor-path-falls-back-to-token-rules.md).
+  with the dynamic variables a whole parse would set: `sigil → variable` on
+  `$x` of `BEGIN $x`. No regex stands in for the grammar. Why and what this
+  cannot know: [ADR 0013](../../docs/adr/0013-the-tentative-parse.md), which
+  supersedes [ADR 0012](../../docs/adr/0012-cursor-path-falls-back-to-token-rules.md).
 - The [expr line](../../GLOSSARY.md#expr-line) is meant to show the cursor path
   too, later.

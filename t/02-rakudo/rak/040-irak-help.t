@@ -4,7 +4,7 @@ use nqp;
 # Help from the command palette (rak-plans/features/help.md): the cursor
 # path, the suggested help entry, and Alt-h. No terminal.
 
-plan 4;
+plan 5;
 
 %*ENV<RAKUDO_LINE_EDITOR> = 'none';   # keep the history file alone
 my $repl = REPL.new(nqp::getcomp('Raku'), {}, True);
@@ -19,13 +19,31 @@ subtest 'the cursor path' => {
     ok path('ls | grep foo', 7).grep('rak-pipeline'), 'in a pipe stage';
     is path('my ~who = "x"', 3).head, 'sigil', 'a rak sigil';
     is path('say 1', 5).head, path('say 1', 4).head, 'at the end: the token before';
-    is-deeply path('$a = (', 0), <sigil variable>, 'no parse: the variable rule';
-    is-deeply path('x ~who (', 4), <identifier name longname desigilname variable>,
-      'no parse: inside a rak-sigiled name';
     nok path('# x', 0).grep('variable' | 'sigil'), 'a comment is no variable';
-    is-deeply path('ls | (', 3), ('rak-pipe-sep',), 'no parse: the pipe rule';
-    is-deeply path('BEGIN $x', 6), <sigil variable>, 'code that would run is not parsed';
+    is-deeply path('BEGIN $x', 6), <sigil variable>, 'code that would run: the variable rule';
+    is-deeply path('BEGIN $x | (', 9), ('rak-pipe-sep',), 'code that would run: the pipe rule';
     is-deeply path('  ', 1), (), 'nothing';
+}
+
+# The input does not parse: the tentative parse, the rules open at the
+# error (docs/adr/0013-the-tentative-parse.md).
+subtest 'the cursor path of a tentative parse' => {
+    is-deeply path('$a = (', 0), <sigil variable EXPR statement statementlist comp-unit>,
+      'a finished term of the open assignment';
+    my @op = path('my $a; $a = (', 10);
+    ok @op.first('infixish', :k) < @op.first('EXPR', :k), 'its operator';
+    is-deeply path('say ~who (', 6).head(5), <identifier name longname desigilname variable>,
+      'inside a rak-sigiled name';
+    nok path(q{say '$a' ~ (}, 5).grep('variable'), 'in quotes: no variable';
+    ok path(q{say '$a' ~ (}, 5).grep('quote'), 'but a quote';
+    is-deeply path('ls | (', 3), <rak-pipeline statement statementlist comp-unit>,
+      'on the pipe: the open pipeline';
+    my @nested = path('for 1..3 { say $_ + (', 16);
+    is @nested.head, 'identifier', 'in a block: the variable';
+    ok @nested.first('blockoid', :k) < @nested.first('statement-control:sym<for>', :k),
+      'inside the open block of the open for';
+    is path('my $a; $a = 1 +* 2 ; say 3', 7).head, 'sigil', 'before an error in the middle';
+    nok path('my $a; $a = 1 +* 2 ; say 3', 24).grep('statement'), 'nothing past it';
 }
 
 subtest 'the help sections' => {
@@ -40,6 +58,7 @@ subtest 'the suggested entry' => {
     is REPL::Help.suggest(path('ls | grep foo', 7)), 0, 'in a pipe: pipes';
     is REPL::Help.suggest(path('@a | sort', 0)), 1, 'the innermost wins: sigils';
     is REPL::Help.suggest(path('ls | (', 3)), 0, 'on a pipe that does not parse: pipes';
+    is REPL::Help.suggest(path('$a = (', 0)), 1, 'on a sigil that does not parse: sigils';
     nok REPL::Help.suggest(path('say 1', 0)).defined, 'none';
 }
 

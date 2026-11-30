@@ -634,11 +634,68 @@ role Rak::Common {
         self.typed-worry: 'X::Comp::AdHoc', payload => nqp::join('', @args)
     }
 
+    # The tentative parse (docs/adr/0013-the-tentative-parse.md). A caller
+    # that binds the dynamic variable $*TENTATIVE-PARSE to an empty hash
+    # gets, at the first error, the grammar rules still open on the call
+    # stack, outermost first, each with the children it had finished:
+    #   pos    the furthest position the parse reached
+    #   nodes  a list of hashes: name (the rule), from (where it started),
+    #          children (a list of [name, Match]; '' for EXPR's terms)
+    # A rule's own cursor is the invocant of the frame it called, so its
+    # finished captures are in that cursor's capture stack. A method that
+    # makes no cursor of its own (FAILGOAL, typed-panic) is no node. A rule
+    # whose frame keeps no lexical self is missing from the nodes.
+    method keep-tentative-parse() {
+        my $keep := nqp::decont(nqp::getlexdyn('$*TENTATIVE-PARSE'));
+        return 0
+          if nqp::isnull($keep) || !nqp::ishash($keep) || nqp::existskey($keep, 'nodes');
+        my $nodes := nqp::list;
+        my $own   := self;               # the cursor of the frame below
+        my int $pos := self.'!highwater'();
+        $pos := self.pos if self.pos > $pos;
+        my $ctx := nqp::ctxcaller(nqp::ctx());
+        while nqp::isconcrete($ctx) {
+            my $pad := nqp::ctxlexpad($ctx);
+            if nqp::existskey($pad, 'self') {
+                my $invocant := nqp::atkey($pad, 'self');
+                if nqp::isconcrete($invocant) && nqp::istype($invocant, NQPMatch)
+                  && !nqp::eqaddr($invocant, $own) {
+                    my $children := nqp::list;
+                    my $cstack := nqp::getattr($own, NQPMatch, '$!cstack');
+                    if nqp::isconcrete($cstack) {
+                        for $cstack -> $child {
+                            my str $name := nqp::getattr_s($child, NQPMatch, '$!name');
+                            nqp::push($children, nqp::list($name, $child.MATCH))
+                              unless nqp::isnull_s($name) || $name eq '';
+                        }
+                    }
+                    for nqp::list('@termstack', ''), nqp::list('@opstack', 'infixish') -> $s {
+                        if nqp::existskey($pad, $s[0]) {
+                            for nqp::atkey($pad, $s[0]) -> $child {
+                                nqp::push($children, nqp::list($s[1], $child));
+                            }
+                        }
+                    }
+                    nqp::unshift($nodes, nqp::hash(
+                      'name', nqp::getcodename(nqp::ctxcode($ctx)),
+                      'from', $invocant.pos, 'children', $children));
+                    $own := $invocant;
+                }
+            }
+            $ctx := nqp::ctxcaller($ctx);
+        }
+        nqp::bindkey($keep, 'pos', $pos);
+        nqp::bindkey($keep, 'nodes', $nodes);
+        1
+    }
+
     # All sorts of typed exception handling
     method typed-panic($name, *%opts) {
+        self.keep-tentative-parse;
         $*R.panic: self.build-exception($name, |%opts);
     }
     method typed-sorry($name, *%opts) {
+        self.keep-tentative-parse;
 
         # Still allowing sorries
         if $*SORRY_REMAINING-- {

@@ -1130,6 +1130,7 @@ do {
             my str $text = $submission;
             my @hidden;          # undeclared, declared only for the analysis
             my Mu $match := Nil;
+            my Mu $tentative := Nil;   # the rules open at the error
             my Bool $incomplete = False;
             my int $prefix;
             my $error;           # why it does not parse, unless incomplete
@@ -1147,7 +1148,13 @@ do {
                 my $declarations = @hidden.map({ "my $_;" }).join;
                 $prefix = $declarations.chars;
                 my $code = $declarations ~ $text ~ "\n";
-                my Mu $result := self!irak-parse($code);
+                # the grammar fills it at the first error
+                $tentative := nqp::hash();
+                my Mu $result;
+                {
+                    my $*TENTATIVE-PARSE := nqp::decont($tentative);
+                    $result := self!irak-parse($code);
+                }
                 unless nqp::istype($result, Exception) {
                     $match := $result;
                     last;
@@ -1179,6 +1186,29 @@ do {
                 last;
             }
 
+            # The grammar's tentative parse as Raku data: a Map of pos and
+            # nodes, each node a Map of name, from and children (Pairs of a
+            # name and a Match). Done here: passed to a sub, the VM hash
+            # would become a Raku Hash.
+            my $tentative-map;
+            if !nqp::isconcrete($match) && nqp::isconcrete($tentative)
+              && nqp::existskey($tentative, 'nodes') {
+                my Mu $nodes := nqp::atkey($tentative, 'nodes');
+                my @nodes;
+                for ^nqp::elems($nodes) -> $i {
+                    my Mu $node := nqp::atpos($nodes, $i);
+                    my Mu $children := nqp::atkey($node, 'children');
+                    my @children;
+                    for ^nqp::elems($children) -> $j {
+                        my Mu $pair := nqp::atpos($children, $j);
+                        @children.push: nqp::atpos($pair, 0) => nqp::atpos($pair, 1);
+                    }
+                    @nodes.push: Map.new: (:name(nqp::atkey($node, 'name')),
+                      :from(nqp::atkey($node, 'from')), :children(@children.List));
+                }
+                $tentative-map = Map.new: (:pos(nqp::atkey($tentative, 'pos')), :nodes(@nodes.List));
+            }
+
             my $keywords := self!irak-keywords;
             my @spans = nqp::isconcrete($match)
               ?? irak-match-spans($match, $prefix ?? ' ' x $prefix ~ $text !! $text, $keywords)
@@ -1204,6 +1234,8 @@ do {
                 !! irak-text-stages($text)),
               :error($error.defined ?? irak-error($error, $prefix) !! Nil),
               :match(nqp::isconcrete($match) ?? $match !! Nil),
+              :tentative(!nqp::isconcrete($match) && nqp::isconcrete($tentative)
+                && nqp::existskey($tentative, 'nodes') ?? $tentative-map !! Nil),
               :$prefix,
             )
         }
@@ -1431,8 +1463,11 @@ do {
 
         # The cursor path of $text at $pos: the grammar rules of the parse's
         # nodes holding the cursor, innermost first. The parse is the
-        # feedback's, so it never runs anything. Without one (the input does
-        # not parse, or would run code), the grammar's token rules alone are
+        # feedback's, so it never runs anything. When the input does not
+        # parse, the path comes from the tentative parse: the rules still
+        # open at the error, and the children they had finished
+        # (docs/adr/0013-the-tentative-parse.md). Past the error, or when
+        # the input would run code, the grammar's token rules alone are
         # tried at the cursor's token: a variable, or a pipe.
         method irak-cursor-path(Str:D $text, Int:D $pos --> List:D) {
             # the character under the cursor, else the one before it, but
@@ -1445,7 +1480,31 @@ do {
                 my @path = irak-match-path($root, $at + %f<prefix>);
                 return @path.List if @path;
             }
+            with %f<tentative> -> $tentative {
+                my @path = irak-tentative-path($tentative, $at + %f<prefix>);
+                return @path.List if @path;
+            }
             self!irak-token-path($text, $at)
+        }
+
+        # The cursor path in a tentative parse: the finished child holding
+        # $pos, if one does, then the open rules around it, innermost first.
+        # A finished child of a rule ends before the next open rule starts,
+        # so the first child found is the innermost. Nothing past the error.
+        sub irak-tentative-path(Map:D $tentative, Int:D $pos --> List:D) {
+            return () if $pos > $tentative<pos>;
+            my @open;
+            for $tentative<nodes>.list -> %node {
+                last if %node<from> > $pos;
+                @open.unshift: %node<name>;
+                for %node<children>.list -> $child {
+                    my Mu $m := $child.value;
+                    if $m.from <= $pos < $m.to {
+                        return (|irak-match-path($m, $pos), ($child.key || Empty), |@open).List;
+                    }
+                }
+            }
+            @open.List
         }
 
         # The cursor path of the grammar's token rule that matches at the

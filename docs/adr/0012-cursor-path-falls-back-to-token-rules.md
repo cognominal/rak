@@ -1,5 +1,9 @@
 # The cursor path falls back to token rules, not a partial parse
 
+Superseded by [ADR 0013](0013-the-tentative-parse.md): a failed parse does leave a
+partial tree, on the call stack at the moment of the error. The token rules below
+remain as the last resort.
+
 The [cursor path](../../GLOSSARY.md#cursor-path) comes from the feedback's whole parse
 of the submission. When that parse fails, as it usually does while a line is typed,
 irak matches single grammar rules (`variable`, `rak-pipe-sep`) at the cursor's token

@@ -60,6 +60,7 @@ Raku must not.
 [table](#table) ·
 [tag](#tag) ·
 [TEM](#tem) ·
+[tentative parse](#tentative-parse) ·
 [text mode](#text-mode) ·
 [topic](#topic) ·
 [topic-keeping submission](#topic-keeping-submission) ·
@@ -209,6 +210,13 @@ The chain of syntax nodes of a submission that hold the cursor, innermost first:
 `$` of `$a = 1`, the sigil, then the variable, then the assignment. It comes from parsing
 the submission, never from running it.
 _Avoid_: node chain, ancestry, breadcrumb.
+
+<a id="tentative-parse"></a>**tentative parse**:
+What the parser had understood of a submission when it stopped at an error: the
+constructs it had started and not finished, outermost first, each with the parts it had
+finished. The [cursor path](#cursor-path) of a submission that does not parse comes from
+it, for the text before the error.
+_Avoid_: partial parse tree, error recovery.
 
 <a id="counts-line"></a>**counts line**:
 In TEM, the line that takes the expr line's place while a submission runs: under each
