@@ -4,7 +4,7 @@ use Test;
 # input on a screen of rows, which these tests compare as text, and a real
 # session in TEM leaves its plain copy in the scrollback.
 
-plan 15;
+plan 16;
 
 sub transcript() {
     my $t = REPL::Transcript.new;
@@ -236,6 +236,40 @@ subtest 'the feedback lines' => {
     keys $narrow, |'ls | xy | z'.comb;
     is $narrow.text.lines[1], '  ‾t‾ v ?_ __',
       'narrow fields shrink to initials, then to the bar';
+}
+
+subtest 'the cursor path on the expr line' => {
+    my @path = |<comp-unit statementlist statement EXPR>.map({ Map.new: (:name($_), :class(Nil)) }),
+      Map.new((:name<variable>, :class<variable>)), Map.new((:name<sigil>, :class<variable>));
+    my $rooted = True;
+    my &feedback = -> $buffer, $pos {
+        Map.new: (:stages(()), :expr('variable $a'), :path(@path.List), :$rooted)
+    }
+    my $tem = REPL::TEM.new(:transcript(REPL::Transcript.new), :&feedback, :!color,
+      :rows(12), :cols(80));
+    $tem.begin(:prompt('> '));
+    keys $tem, '$', 'a';
+    is $tem.text.lines.tail, 'comp-unit › statementlist › statement › EXPR › variable › sigil   variable $a',
+      'from the root, then the expr';
+    $tem.cols = 41;
+    is $tem.text.lines.tail, '… › EXPR › variable › sigil   variable $a',
+      'too long: the outer rules give way';
+    $tem.cols = 40;
+    is $tem.text.lines.tail, '… › variable › sigil   variable $a', 'one column less, one rule less';
+    $tem.cols = 20;
+    is $tem.text.lines.tail, '… › sigil   variabl…', 'the innermost rule stays';
+    $tem.cols = 81;
+    $rooted = False;
+    keys $tem, ' ';
+    is $tem.text.lines.tail, '… › comp-unit › statementlist › statement › EXPR › variable › sigil   variable $a',
+      'not from the root: … first';
+    $rooted = True;
+    my $color = REPL::TEM.new(:transcript(REPL::Transcript.new), :&feedback, :color,
+      :sgr(Map.new((:variable("\e[3;96m")))), :rows(12), :cols(80));
+    $color.begin(:prompt('> '));
+    keys $color, '$';
+    like $color.frame<rows>.join, / "\e[2mEXPR\e[0m" .* "\e[3;96mvariable\e[0m" /,
+      'in color: a rule in the color of its class, the others dim';
 }
 
 subtest 'the status line' => {

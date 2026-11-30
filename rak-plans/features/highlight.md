@@ -11,8 +11,8 @@ Status: WIP, NEEDSPEC. The convention is implemented in irak (cognominal/rak#1, 
 `irak-feedback`) and in the terminal cheat sheet. The colors taken from vim-raku, the
 `[highlight]` table of the irak config file
 (`t/02-rakudo/rak/041-irak-highlight-config.t`) and the `string`, `number` and
-`comment` classes (`026-irak-feedback.t`) are done. Still to do (SPEC): the cursor
-path on the expr line.
+`comment` classes (`026-irak-feedback.t`) and the cursor path on the expr line
+(`026-irak-feedback.t`, `036-irak-tem.t`) are done.
 
 The irak command that shows the cheat sheet is planned, and the open questions at the
 end remain.
@@ -157,9 +157,14 @@ The [expr line](../../GLOSSARY.md#expr-line) shows the
 cursor, then what the token denotes:
 
 ```
-say '$a' ~ (           cursor on the a
-comp-unit › statementlist › statement › EXPR › value › quote › nibble   string
+my $a; $a = 1          cursor on the second $
+comp-unit › statementlist › statement › EXPR › variable › sigil   variable $a
 ```
+
+`variable` and `sigil` are in the variable color; `EXPR` spans `$a = 1`, a variable
+and a number, so it keeps the default color. In a text that does not parse, only the
+keywords have a class, so the open rules of the tentative parse stay uncolored:
+`say '$a' ~ (` on the `a` ends in `value › quote › nibble`, all dim.
 
 - **From the root.** The path is the one Alt-h uses for its
   [suggested entry](../../GLOSSARY.md#suggested-entry), read outermost first: the whole
@@ -167,7 +172,7 @@ comp-unit › statementlist › statement › EXPR › value › quote › nibbl
 - **A rule name in the color of what it parses.** A rule whose span holds one class
   only (`variable` and `sigil` over `$a`, `quote` and `nibble` over `'$a'`) is shown in
   that class's color. A rule whose span mixes classes or holds uncolored text
-  (`statement`, `EXPR`) keeps the default color. So the line shows where in the tree
+  (`statement`, `EXPR`) is dim, like the separators and the expr. So the line shows where in the tree
   the color of the token comes from.
 - **Too long for the line.** The outer rules give way first: the path is cut from the
   left, with `…` in their place, and the innermost rule and the denotation always stay.

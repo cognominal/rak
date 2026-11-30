@@ -8,7 +8,7 @@ use nqp;
 #
 # irak-feedback and irak-enter need no terminal, so they are called directly.
 
-plan 59;
+plan 65;
 
 %*ENV<RAKUDO_LINE_EDITOR> = 'none';   # keep the history file alone
 my $repl = REPL.new(nqp::getcomp('Raku'), {}, True);
@@ -149,6 +149,20 @@ is expr('ls', 1), 'builtin ls', 'the expr line: a builtin';
 is expr('ls foo bar', 8), 'argument "bar"', 'an argument of a command';
 is expr('say foo', 5), 'naked string "foo"', 'a naked string';
 is expr('say (1 +', 8), "\c[WARNING SIGN] Missing required term after infix", 'the parse error';
+is expr('say 42', 4), 'number 42, Int', 'a number';
+is expr('say "a"', 5), 'string', 'a string';
+sub tpath($submission, $pos) {
+    my %f = $repl.irak-tem-feedback($submission, $pos);
+    (%f<rooted> ?? '' !! '… ') ~ %f<path>.map({ .<name> ~ (.<class> ?? ":{.<class>}" !! '') }).join(' ')
+}
+is tpath('my $a; $a = 1', 7),
+  'comp-unit statementlist statement EXPR variable:variable sigil:variable',
+  'the cursor path from the root, a rule in the class of its span';
+like tpath('say "a b", 42', 11), / 'arglist EXPR value:number number:number' /,
+  'an EXPR over two classes has none';
+like tpath(q{say '$a' ~ (}, 5), / ^ 'comp-unit ' .* ' quote nibble' $ /,
+  'a tentative parse is rooted too';
+is tpath('BEGIN $x', 6), '… variable sigil', 'the token rules alone are not';
 is expr('BEGIN { say 1 }', 0), "\c[WARNING SIGN] not parsed: it would run code",
   'code that runs at compile time is not parsed';
 

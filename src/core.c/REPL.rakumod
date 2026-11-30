@@ -1462,6 +1462,9 @@ do {
                         return "routine $word" ~ (CORE::{"&$word"}:exists ?? ' (core)' !! '');
                     }
                     when 'naked-string' { return "naked string \"$word\"" }
+                    when 'string'  { return 'string' }
+                    when 'number'  { return "number $word" ~ ((try $word.Numeric.^name) andthen ", $_" orelse '') }
+                    when 'comment' { return 'comment' }
                     when 'variable' {
                         my $v := self!irak-lexical($word);
                         return "variable $word" ~ ($v.defined || nqp::isconcrete($v) ?? ", {$v.^name}" !! '');
@@ -1499,37 +1502,52 @@ do {
         # the input would run code, the grammar's token rules alone are
         # tried at the cursor's token: a variable, or a pipe.
         method irak-cursor-path(Str:D $text, Int:D $pos --> List:D) {
+            my %f = irak-runs-code($text) ?? Map.new !! self.irak-feedback($text, :!declare);
+            self!irak-cursor-nodes(%f, $text, $pos)<nodes>.map(*[0]).List
+        }
+
+        # The cursor path of $text at $pos, given its feedback %f: nodes
+        # (name, from, to) innermost first, offsets in $text, `to` undefined
+        # for a rule still open at the error; and whether it reaches the
+        # root, which the token rules alone do not.
+        method !irak-cursor-nodes(%f, Str:D $text, Int:D $pos --> Map:D) {
             # the character under the cursor, else the one before it, but
             # not a blank
             my $at = ($pos, $pos - 1).first({ 0 <= $_ < $text.chars && $text.substr($_, 1) ~~ /\S/ });
-            return () without $at;
-            my %f = irak-runs-code($text) ?? Map.new !! self.irak-feedback($text, :!declare);
+            return Map.new: (:nodes(()), :rooted) without $at;
+            my $prefix = %f<prefix> // 0;
+            my &shift = -> ($name, $from, $to) {
+                ($name, 0 max $from - $prefix, $to.defined ?? $to - $prefix !! Int)
+            };
             my Mu $root := %f<match>;
             if nqp::isconcrete($root) {
-                my @path = irak-match-path($root, $at + %f<prefix>);
-                return @path.List if @path;
+                my @nodes = irak-match-nodes($root, $at + $prefix);
+                return Map.new: (:nodes((|@nodes, ('comp-unit', $root.from, $root.to)).map(&shift).List), :rooted)
+                  if @nodes;
             }
             with %f<tentative> -> $tentative {
-                my @path = irak-tentative-path($tentative, $at + %f<prefix>);
-                return @path.List if @path;
+                my @nodes = irak-tentative-nodes($tentative, $at + $prefix);
+                return Map.new: (:nodes(@nodes.map(&shift).List), :rooted) if @nodes;
             }
-            self!irak-token-path($text, $at)
+            Map.new: (:nodes(self!irak-token-nodes($text, $at)), :!rooted)
         }
 
         # The cursor path in a tentative parse: the finished child holding
         # $pos, if one does, then the open rules around it, innermost first.
         # A finished child of a rule ends before the next open rule starts,
         # so the first child found is the innermost. Nothing past the error.
-        sub irak-tentative-path(Map:D $tentative, Int:D $pos --> List:D) {
+        sub irak-tentative-nodes(Map:D $tentative, Int:D $pos --> List:D) {
             return () if $pos > $tentative<pos>;
             my @open;
             for $tentative<nodes>.list -> %node {
                 last if %node<from> > $pos;
-                @open.unshift: %node<name>;
+                @open.unshift: (%node<name>, %node<from>, Int);
                 for %node<children>.list -> $child {
                     my Mu $m := $child.value;
                     if $m.from <= $pos < $m.to {
-                        return (|irak-match-path($m, $pos), ($child.key || Empty), |@open).List;
+                        my @nodes = irak-match-nodes($m, $pos);
+                        @nodes.push: ($child.key, $m.from, $m.to) if $child.key;
+                        return (|@nodes, |@open).List;
                     }
                 }
             }
@@ -1540,13 +1558,13 @@ do {
         # cursor's token, from the start of the token: its own nodes, then
         # the rule. The rules read the dynamic variables a whole parse sets.
         my constant IRAK-TOKEN-RULES = <variable rak-pipe-sep>;
-        method !irak-token-path(Str:D $text, Int:D $at --> List:D) {
+        method !irak-token-nodes(Str:D $text, Int:D $at --> List:D) {
             my $start = $at;
             loop {
                 for IRAK-TOKEN-RULES -> $rule {
                     my Mu $m := self!irak-rule-at($rule, $text, $start);
                     if nqp::isconcrete($m) && $m.from <= $at < $m.to {
-                        return (|irak-match-path($m, $at), $rule).List;
+                        return (|irak-match-nodes($m, $at), ($rule, $m.from, $m.to)).List;
                     }
                 }
                 last if $start == 0 || $text.substr($start - 1, 1) ~~ /\s/;
@@ -1591,21 +1609,38 @@ do {
             @comments.List
         }
 
-        # The names of the nodes from the deepest one holding $pos up to
-        # $root. A search of the whole tree, as an infix node spans only its
-        # operator.
-        sub irak-match-path(Mu $root, Int:D $pos) {
+        # The nodes (name, from, to) from the deepest one holding $pos up to
+        # $root, $root excluded. A search of the whole tree, as an infix
+        # node spans only its operator.
+        sub irak-match-nodes(Mu $root, Int:D $pos) {
             my %seen;
             my sub find(Mu $node, Str:D $key) {
                 return Nil if %seen{nqp::objectid($node)}++;
                 for irak-match-children($node) {
                     with find(.value, .key) -> @below {
-                        return $key ?? (|@below, $key) !! @below;
+                        return $key ?? (|@below, ($key, $node.from, $node.to)) !! @below;
                     }
                 }
-                $node.from <= $pos < $node.to ?? ($key || Empty,) !! Nil
+                $node.from <= $pos < $node.to
+                  ?? ($key ?? (($key, $node.from, $node.to),) !! ())
+                  !! Nil
             }
             (find($root, '') // ()).List
+        }
+        sub irak-match-path(Mu $root, Int:D $pos) { irak-match-nodes($root, $pos).map(*[0]).List }
+
+        # The class of the text from $from to $to: the one class of the
+        # spans covering all its non-blank characters, else Nil.
+        sub irak-node-class(@spans, Str:D $text, $from, $to) {
+            return Nil without $to;
+            my $class;
+            for $from ..^ ($to min $text.chars) -> $i {
+                next if $text.substr($i, 1) ~~ /\s/;
+                my $span = @spans.first({ .<from> <= $i < .<to> }) // return Nil;
+                return Nil if $class.defined && $class ne $span<class>;
+                $class = $span<class>;
+            }
+            $class
         }
 
         # irak feedback in TEM: the feedback of the input $buffer, and the
@@ -1622,7 +1657,12 @@ do {
               ?? Map.new: (:text($buffer), :spans(()), :stages(irak-text-stages($buffer)),
                            :error(Map.new: (:message('not parsed: it would run code'), :pos(Nil))))
               !! self.irak-feedback($buffer, :!declare);
-            Map.new: (:stages(%f<stages>), :expr(self.irak-expr(%f, $pos)))
+            my %c = self!irak-cursor-nodes(%f, $buffer, $pos);
+            my @path = %c<nodes>.reverse.map(-> ($name, $from, $to) {
+                Map.new: (:$name, :class(irak-node-class(%f<spans>, $buffer, $from, $to)))
+            });
+            Map.new: (:stages(%f<stages>), :expr(self.irak-expr(%f, $pos)),
+                      :path(@path.List), :rooted(%c<rooted>))
         }
 
         # irak: what Enter does on the buffer $line, $before being the lines
@@ -2566,6 +2606,7 @@ do {
                   }),
                   :complete(-> $line, $pos { self!tem-complete($line, $pos) }),
                   :feedback(-> $buffer, $pos { self.irak-tem-feedback($buffer, $pos) }),
+                  :sgr(self.irak-highlight),
                   :status({ Map.new: (:cwd(~$*CWD), :branch(self!tem-branch(~$*CWD)),
                                       :interrupts(RAK-INTERRUPTED()),
                                       :stages($!tem-stages), :counts(RAK-STAGE-COUNTS())) }),

@@ -274,8 +274,12 @@ class REPL::TEM {
     # Ctrl-R: the input -> the history entry chosen, or Nil.
     has &.search;
     # The feedback lines: input, cursor offset -> a Map of stages (Maps of
-    # from, to, syntax, in, out) and expr (a Str).
+    # from, to, syntax, in, out), expr (a Str), and optionally the cursor
+    # path: path (Maps of name and class, outermost first) and rooted
+    # (whether it starts at the root).
     has &.feedback;
+    # the highlighting classes -> their SGR codes, for the cursor path
+    has %.sgr;
     has Bool $.show-feedback = True;
     # The status line: -> a Map of cwd and branch (Nil outside git).
     has &.status;
@@ -831,10 +835,38 @@ class REPL::TEM {
         }
         my %f    = $!feedback-cache;
         my @fields = self!stage-fields(@!buf[$!row], $start, $indent, %f<stages>);
-        my $cols = $!cols max 1;
-        my $expr = %f<expr> // '';
-        $expr = $expr.substr(0, $cols - 1) ~ '…' if $expr.chars > $cols;
-        (self!stages-row(@fields), $!color && $expr ?? "\e[2m$expr\e[0m" !! $expr)
+        (self!stages-row(@fields), self!expr-row(%f, $!cols max 1))
+    }
+
+    # The expr line: the cursor path from the root, each rule name in the
+    # color of its class, then the expr. The outer rules give way first,
+    # cut from the left with `…`; a path that does not reach the root
+    # starts with `…` too.
+    method !expr-row(%f, Int:D $cols --> Str:D) {
+        my $expr  = %f<expr> // '';
+        my @path  = (%f<path> // ()).list;
+        my $sep   = ' › ';
+        my $tail  = @path && $expr ?? "   $expr" !! $expr;
+        my $first = 0;
+        my &width = {
+            (!%f<rooted> || $first ?? "…$sep".chars !! 0)
+              + @path[$first..*].map(*<name>).join($sep).chars + $tail.chars
+        };
+        $first++ while $first < @path.end && width() > $cols;
+        my $cut = !@path ?? False !! !%f<rooted> || $first > 0;
+        my @names = @path[$first..*];
+        my $room = $cols - ($cut ?? "…$sep".chars !! 0) - @names.map(*<name>).join($sep).chars;
+        $tail = $tail.substr(0, 0 max $room - 1) ~ '…' if $tail.chars > $room;
+        return ($cut ?? "…$sep" !! '') ~ @names.map(*<name>).join($sep) ~ $tail unless $!color;
+        my $dim = "\e[2m";
+        my $out = $cut ?? "$dim…$sep\e[0m" !! '';
+        for @names.kv -> $i, %node {
+            $out ~= "$dim$sep\e[0m" if $i;
+            my $sgr = %node<class> ?? %!sgr{%node<class>} // '' !! '';
+            $out ~= $sgr ?? "$sgr%node<name>\e[0m" !! "$dim%node<name>\e[0m";
+        }
+        $out ~= "$dim$tail\e[0m" if $tail;
+        $out
     }
 
     # The fields of @stages on a $line whose text starts at offset $start in
