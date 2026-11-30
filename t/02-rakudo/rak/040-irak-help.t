@@ -19,9 +19,12 @@ subtest 'the cursor path' => {
     ok path('ls | grep foo', 7).grep('rak-pipeline'), 'in a pipe stage';
     is path('my ~who = "x"', 3).head, 'sigil', 'a rak sigil';
     is path('say 1', 5).head, path('say 1', 4).head, 'at the end: the token before';
-    is-deeply path('$a = (', 0), ('sigil',), 'no parse: a sigiled name';
-    is-deeply path('ls | (', 3), ('rak-pipeline',), 'no parse: a pipe';
-    is-deeply path('BEGIN $x', 6), ('sigil',), 'code that would run is not parsed';
+    is-deeply path('$a = (', 0), <sigil variable>, 'no parse: the variable rule';
+    is-deeply path('x ~who (', 4), <identifier name longname desigilname variable>,
+      'no parse: inside a rak-sigiled name';
+    nok path('# x', 0).grep('variable' | 'sigil'), 'a comment is no variable';
+    is-deeply path('ls | (', 3), ('rak-pipe-sep',), 'no parse: the pipe rule';
+    is-deeply path('BEGIN $x', 6), <sigil variable>, 'code that would run is not parsed';
     is-deeply path('  ', 1), (), 'nothing';
 }
 
@@ -36,6 +39,7 @@ subtest 'the suggested entry' => {
     is REPL::Help.suggest(path('my $a; $a = 1', 7)), 1, 'on a sigil: sigils';
     is REPL::Help.suggest(path('ls | grep foo', 7)), 0, 'in a pipe: pipes';
     is REPL::Help.suggest(path('@a | sort', 0)), 1, 'the innermost wins: sigils';
+    is REPL::Help.suggest(path('ls | (', 3)), 0, 'on a pipe that does not parse: pipes';
     nok REPL::Help.suggest(path('say 1', 0)).defined, 'none';
 }
 

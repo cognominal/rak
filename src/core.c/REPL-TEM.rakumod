@@ -128,7 +128,7 @@ class REPL::HistoryExamples {
 # names the grammar rules it is about, and has its text per irak language.
 # Only English exists so far.
 my @REPL-HELP-SECTIONS =
-  Map.new((:name<pipes>, :rules(<rak-pipeline rak-stage>), :text(Map.new((:en(Q«Pipes
+  Map.new((:name<pipes>, :rules(<rak-pipeline rak-stage rak-pipe-sep>), :text(Map.new((:en(Q«Pipes
 
 In rak, | is always the pipe, never a junction: it gives what its left side
 outputs to the stage on its right. Commands and rak stages mix.

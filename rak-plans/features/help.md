@@ -47,7 +47,7 @@ my $a; $a = 1        cursor on the second $
 ```
 
 - **Each section claims grammar rules.** `sigils` claims `sigil` and `twigil`;
-  `pipes`, `rak-pipeline` and `rak-stage`. The suggested entry is the section
+  `pipes`, `rak-pipeline`, `rak-stage` and `rak-pipe-sep`. The suggested entry is the section
   claiming the innermost rule of the path, so on `$` of `@a | sort` it is
   sigils, and on `sort` it is pipes. With no claim, the first section is
   highlighted.
@@ -58,7 +58,11 @@ my $a; $a = 1        cursor on the second $
   whose span holds the cursor.
 - **The cursor's character** is the one under it, else the one before it, as at
   the end of the line; on a blank there is no path.
-- **When the input does not parse**, or would run code, the path is a lexical
-  guess at the cursor's token: `sigil` on a sigiled name, `rak-pipeline` on `|`.
+- **When the input does not parse**, or would run code, the grammar's token
+  rules `variable` and `rak-pipe-sep` alone are matched at the cursor's token,
+  with the dynamic variables a whole parse would set. The path is then that
+  rule's nodes: `sigil → variable` on `$a` of `$a = (`, `rak-pipe-sep` on `|`.
+  No regex stands in for the grammar. Why not a partial parse, and what this
+  cannot know: [ADR 0012](../../docs/adr/0012-cursor-path-falls-back-to-token-rules.md).
 - The [expr line](../../GLOSSARY.md#expr-line) is meant to show the cursor path
   too, later.

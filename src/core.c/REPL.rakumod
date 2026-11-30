@@ -1431,8 +1431,9 @@ do {
 
         # The cursor path of $text at $pos: the grammar rules of the parse's
         # nodes holding the cursor, innermost first. The parse is the
-        # feedback's, so it never runs anything. Without one, a lexical guess
-        # at the cursor's token: a sigiled name, or a pipe.
+        # feedback's, so it never runs anything. Without one (the input does
+        # not parse, or would run code), the grammar's token rules alone are
+        # tried at the cursor's token: a variable, or a pipe.
         method irak-cursor-path(Str:D $text, Int:D $pos --> List:D) {
             # the character under the cursor, else the one before it, but
             # not a blank
@@ -1444,11 +1445,29 @@ do {
                 my @path = irak-match-path($root, $at + %f<prefix>);
                 return @path.List if @path;
             }
-            for $text.match(/ <[$@%&~#]> <[.!*?^:]>? <.alpha> [ \w | <[-']> <.alpha> ]* /, :g) {
-                return ('sigil',) if .from <= $pos <= .to;
+            self!irak-token-path($text, $at)
+        }
+
+        # The cursor path of the grammar's token rule that matches at the
+        # cursor's token, from the start of the token: its own nodes, then
+        # the rule. The rules read the dynamic variables a whole parse sets.
+        my constant IRAK-TOKEN-RULES = <variable rak-pipe-sep>;
+        method !irak-token-path(Str:D $text, Int:D $at --> List:D) {
+            my $grammar := nqp::isnull($!grammar) ?? $!compiler.parsegrammar !! $!grammar;
+            my $*LEFTSIGIL = ''; my $*IN_DECL = ''; my $*IN-DECL = ''; my $*QSIGIL = '';
+            my $*IN_META = ''; my $*VAR; my $*R; my $*LANG; my $*CU; my $*DEFAULT-RW;
+            my $*IN_REGEX_ASSERTION = 0; my $*RAK-SEMANTICS = True;
+            my $start = $at;
+            loop {
+                for IRAK-TOKEN-RULES -> $rule {
+                    my Mu $m := try $grammar.parse($text, :$rule, :p($start));
+                    if nqp::isconcrete($m) && $m.from <= $at < $m.to {
+                        return (|irak-match-path($m, $at), $rule).List;
+                    }
+                }
+                last if $start == 0 || $text.substr($start - 1, 1) ~~ /\s/;
+                $start--;
             }
-            return ('rak-pipeline',)
-              if $text.substr($pos, 1) eq '|' || $pos && $text.substr($pos - 1, 1) eq '|';
             ()
         }
 
