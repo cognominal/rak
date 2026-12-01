@@ -30,8 +30,8 @@ The sections, in palette order:
   section.
 - shell: commands, redirections, aliases, and irak's own features.
 - nushell: `ls`, the topical commands, `into` and `$*RAK-CONFIG`
-  ([tables](tables.md)). It claims no rule: a topical command parses as any
-  command, so the cursor on `sort-by` suggests `shell`, whose text points here.
+  ([tables](tables.md)). It claims no rule, since a topical command parses as
+  any command; it claims command names instead (below).
 
 The code in a card is highlighted as the input field is, with the codes of the
 [irak config file](../../GLOSSARY.md#irak-config-file) ([highlighting](highlight.md)),
@@ -74,6 +74,12 @@ my $a; $a = 1        cursor on the second $
   claiming the innermost rule of the path, so on `$` of `@a | sort` it is
   sigils, and on `sort` it is pipes. With no claim, the first section is
   highlighted.
+- **A section can also claim command names.** nushell claims `ls` and the
+  topical builtins (`sort-by`, `select`, `get`, `into`, …). When the cursor is in
+  such a command, nushell takes the place of shell, the section claiming the
+  command rules: on `sort-by` or `size` of `ls | sort-by size` it is nushell;
+  on a variable in it, still sigils; on `cd` or `git`, shell. A test keeps the
+  list equal to the topical builtins of the setting.
 - **The path comes from the feedback's parse**, which never runs anything, and
   hides undeclared variables behind declarations so that `$a = 1` parses.
 - **An infix node spans only its operator** in the Match tree, so the path is

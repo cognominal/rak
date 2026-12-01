@@ -304,7 +304,7 @@ irak:
 Spacing is syntax: >out is a redirection, > out a comparison.
 ls as a table, select, sort-by, into: see the nushell section.
 »),))))),
-  Map.new((:name<nushell>, :rules(()), :text(Map.new((:en(Q«nushell builtins
+  Map.new((:name<nushell>, :rules(()), :commands(<ls drop get into reject select sort-by table>), :text(Map.new((:en(Q«nushell builtins
 
 ls and the topical commands, named as in nushell, work on tables: lists
 of hashes, which irak shows as a grid.
@@ -439,13 +439,23 @@ class REPL::Help {
 
     # The index of the section suggested for a cursor path (grammar rule
     # names, innermost first): the one claiming its innermost rule, or Nil.
-    method suggest(@path) {
+    # The suggested section for a cursor path, innermost rule first. A
+    # section may also claim command names (:commands): when the cursor is
+    # in such a command, that section takes the place of the one claiming
+    # the command rules (shell), so `ls | sort-by size` suggests nushell
+    # on sort-by and on size, while a variable in it still suggests sigils.
+    method suggest(@path, Str :$command) {
+        my $by-command = $command
+          ?? @REPL-HELP-SECTIONS.first({ $command (elem) (.<commands> // ()) }, :k)
+          !! Nil;
         for @path -> $rule {
             with @REPL-HELP-SECTIONS.first({ $rule (elem) .<rules> }, :k) {
+                return $by-command
+                  if $by-command.defined && 'rak-command' (elem) @REPL-HELP-SECTIONS[$_]<rules>;
                 return $_;
             }
         }
-        Nil
+        $by-command
     }
 }
 

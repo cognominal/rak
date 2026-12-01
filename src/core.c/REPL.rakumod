@@ -1701,6 +1701,17 @@ do {
             self!irak-cursor-nodes(%f, $text, $pos)<nodes>.map(*[0]).List
         }
 
+        # The help section to suggest for the cursor at $pos of $text
+        # (REPL::Help.suggest): from the cursor path, and from the name of
+        # the innermost command holding the cursor.
+        method irak-help-suggest(Str:D $text, Int:D $pos) {
+            my %f = irak-runs-code($text) ?? Map.new !! self.irak-feedback($text, :!declare);
+            my @nodes = self!irak-cursor-nodes(%f, $text, $pos)<nodes>.list;
+            my $node    = @nodes.first(*[0] eq 'rak-command');
+            my $command = $node ?? $text.substr($node[1]).words.head // Str !! Str;
+            REPL::Help.suggest(@nodes.map(*[0]).List, :$command)
+        }
+
         # The cursor path of $text at $pos, given its feedback %f: nodes
         # (name, from, to) innermost first, offsets in $text, `to` undefined
         # for a rule still open at the error; and whether it reaches the
@@ -3068,8 +3079,7 @@ do {
                                     :preview(self.irak-help-paint(REPL::Help.text(.<name>, $language, :keys($!tem.keys)))))) });
             my $pos;
             if $mode eq 'help' {
-                my $path = (try self.irak-cursor-path($!tem.buffer, $!tem.offset)) // ();
-                $pos = (REPL::Help.suggest($path) // 0) + 1;
+                $pos = ((try self.irak-help-suggest($!tem.buffer, $!tem.offset)) // 0) + 1;
             }
             my $i = self!tem-hand-over: {
                 try self.irak-fzf: Map.new((
