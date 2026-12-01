@@ -33,6 +33,14 @@ The sections, in palette order:
   ([tables](tables.md)). It claims no rule: a topical command parses as any
   command, so the cursor on `sort-by` suggests `shell`, whose text points here.
 
+The code in a card is highlighted as the input field is, with the codes of the
+[irak config file](../../GLOSSARY.md#irak-config-file) ([highlighting](highlight.md)),
+in the preview and the pager alike. A card shows code in indented columns, two
+spaces or more apart; a cell is highlighted when it parses as more than naked
+strings and keywords, so prose, placeholders (`name args`) and lone sigils stay
+plain. The cheat sheet and the cards share the highlighter
+(`REPL.irak-doc-spans`, `.irak-doc-paint`). `NO_COLOR` leaves the cards plain.
+
 Still to come:
 
 - operators

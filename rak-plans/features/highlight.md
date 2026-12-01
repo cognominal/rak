@@ -29,7 +29,8 @@ tree-sitter parser: the user's config loads [vim-raku](https://github.com/Raku/v
 |--------------|----------------|------------|----------|
 | keyword      | `if`, `my`     | Keyword    | `1;3;95` |
 | routine      | `say`, `lines` | Function   | `34`     |
-| command      | `ls`, `^grep`  | (none)     | `1;33`   |
+| builtin      | `ls`, `cd`     | (none)     | `1;33`   |
+| command      | `^ls`, `git`   | (none)     | `1;4;33` |
 | naked-string | `hello`        | String     | `32`     |
 | string       | `'a b'`        | String     | `32`     |
 | number       | `42`, `0x1f`   | Number     | `31`     |
@@ -44,8 +45,10 @@ The vim groups:
   bold italic in the theme.
 - **routine** is `Function`. It is plain, not bold as in the theme, so that it does not
   differ from command by color alone.
-- **command** has no group: vim-raku does not know external commands. It takes the one
-  bold hue left, yellow (`Type`'s look in the theme; rak code seldom names a type).
+- **builtin** and **command** have no group: vim-raku does not know irak's builtins
+  nor external commands. They take the one bold hue left, yellow (`Type`'s look in
+  the theme; rak code seldom names a type). A command is also underlined: what runs
+  a program outside rak is told from what rak does itself without color.
 - **naked-string** is `String`, as `rak.vim` links `rakNakedString`: a naked string is
   read as a `Str`, so it looks like one. What stands out is a word that is *not* a
   string, a routine or command, in its own color.
@@ -75,9 +78,16 @@ purple and cyan: the roles hold, the hues differ.
 - **keyword:** a word of the grammar (`if`, `for`, `my`, `sub`, …), including a `my`
   that irak inserted. The list comes from the grammar (`rak-keywords`).
 - **routine:** a word that calls a routine, built in or declared earlier.
+- **builtin:** a word in command position that runs one of irak's own commands:
+  `ls`, `cd`, `type` and the topical builtins (`sort-by`, `select`, …,
+  [tables](tables.md)), or an alias to one. A redirected `ls` (`ls >out`) runs
+  GNU `ls`, so it is a command.
 - **command:** a word that runs an external command, from its first character (`^` of
-  `^grep` included) to the end of its name. Its arguments are not colored, except as
-  strings, numbers and paths.
+  `^grep` included) to the end of its name, or an alias to one. A word in command
+  position that calls a rak routine (a topical user routine, an alias to a routine)
+  is a routine. The class comes from what the command compiles to, so it is the
+  same as what runs. The arguments of a builtin or command are not colored, except
+  as strings, numbers and paths.
 - **naked-string:** an unquoted word read as a `Str` literal.
 - **string:** a quoted string, its quotes included, a word list (`<a b>`) and a regex
   (`/x/`), as vim-raku colors them. It is colored whole: the parse has no node inside
@@ -109,7 +119,8 @@ purple and cyan: the roles hold, the hues differ.
   readable on light and dark backgrounds. No 256-color or RGB codes, in the defaults or
   in the config file.
 - **Not by color alone.** keyword, routine-or-command and variable differ by more than
-  color: keyword is bold italic, command bold, variable italic, undeclared underlined.
+  color: keyword is bold italic, builtin bold, command bold underlined, variable
+  italic, undeclared underlined (and red, and only on variables).
   A terminal without italic shows variables plain.
 - **Each span ends with `\e[0m`.** Spans never nest and never span a line break.
 - **`NO_COLOR`.** When the `NO_COLOR` environment variable is set to a non-empty value
@@ -132,7 +143,8 @@ Its values are SGR parameters:
 [highlight]
 keyword      = "1;3;95"
 routine      = "34"
-command      = "1;33"
+builtin      = "1;33"
+command      = "1;4;33"
 naked-string = "32"
 string       = "32"
 number       = "31"

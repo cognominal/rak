@@ -260,11 +260,12 @@ do {
     # overridden by the irak config file's [highlight] table
     # (REPL.irak-highlight), which irak writes with these on its first start.
     my @irak-classes =
-      <keyword routine command naked-string string number comment undeclared variable path>;
+      <keyword routine builtin command naked-string string number comment undeclared variable path>;
     my %irak-sgr =
       keyword        => "\e[1;3;95m",
       routine        => "\e[34m",
-      command        => "\e[1;33m",
+      builtin        => "\e[1;33m",
+      command        => "\e[1;4;33m",
       naked-string   => "\e[32m",
       string         => "\e[32m",
       number         => "\e[31m",
@@ -1099,7 +1100,7 @@ do {
                 my $name := nqp::isconcrete($made) ?? $made.^name !! '';
                 if $key eq 'rak-command' {
                     with @children.first(*.key eq 'identifier' | 'path' | 'abs') {
-                        @spans.push: ($node.from, .value.to, 'command');
+                        @spans.push: ($node.from, .value.to, irak-command-class($made));
                     }
                 }
                 elsif $key eq 'identifier' && $parent eq 'RakuAST::QuotedString' {
@@ -1145,6 +1146,32 @@ do {
             @spans
         }
 
+        # The class of a command word, from the call its command compiles
+        # to (rak-command-ast in src/Rak/Actions.nqp): `builtin` for irak's
+        # own (ls, cd, type, the topical builtins), `routine` for a rak
+        # routine (a topical user routine, an alias to a routine),
+        # `command` for an external program, or an alias to one.
+        sub irak-command-class(Mu $made --> Str:D) {
+            my Mu $call := $made;
+            return 'command' unless nqp::isconcrete($call) && nqp::istype($call, RakuAST::Call::Name);
+            my $name = try $call.name.canonicalize;
+            if $name eq 'RAK-COUNT' {
+                $call := try $call.args.args[1];
+                return 'command' unless nqp::isconcrete($call) && nqp::istype($call, RakuAST::Call::Name);
+                $name = try $call.name.canonicalize;
+            }
+            return 'command' unless $name.defined;
+            given $name {
+                when 'RAK-RUN-COMMAND' | 'RAK-LS-REDIRECTED' { 'command' }
+                when 'RAK-CD' | 'RAK-LS' | 'RAK-TYPE'        { 'builtin' }
+                when 'RAK-TOPICAL-CALL' {
+                    my $f = try $call.args.args[0].name;
+                    $f.defined && $f.starts-with('&RAK-BUILTIN-') ?? 'builtin' !! 'routine'
+                }
+                default { 'routine' }
+            }
+        }
+
         # When the parse fails, words can only be told apart from keywords.
         sub irak-keyword-spans(Str:D $text, $keywords) {
             gather for $text.match(/ <.alpha> [ \w | <[-']> <.alpha> ]* /, :g) -> $word {
@@ -1154,6 +1181,170 @@ do {
         }
 
         method irak-sgr(--> Map:D) { %irak-sgr.Map }
+
+        # Highlighting rak code in documentation: the terminal cheat sheet
+        # and the help cards (rak-plans/features/highlight.md). The codes
+        # are the built-in ones unless %sgr is given.
+
+        # The examples leave out `my`, so an undeclared variable is shown
+        # as a variable, not flagged.
+        sub irak-doc-class(Str:D $class --> Str:D) { $class eq 'undeclared' ?? 'variable' !! $class }
+
+        # Where a comment starts on a line: a `#` that is not a rak `#`
+        # sigil (one followed by a letter), outside a quoted string.
+        sub irak-doc-comment-start(Str:D $line --> Int) {
+            my $quote = '';
+            for $line.comb.kv -> $i, $c {
+                if $quote { $quote = '' if $c eq $quote; next }
+                if $c eq '"' | "'" { $quote = $c; next }
+                next unless $c eq '#';
+                next if $i && $line.substr($i - 1, 1) ~~ /\S/;
+                next if $line.substr($i + 1, 1) ~~ /<.alpha>/;
+                return $i;
+            }
+            Int
+        }
+
+        # A line with a `;` after its code, unless it ends with a comma.
+        sub irak-doc-terminated(Str:D $line --> Str:D) {
+            my $end  = irak-doc-comment-start($line) // $line.chars;
+            my $code = $line.substr(0, $end);
+            $code ~~ / [ ',' | ';' ] \s* $ / || $code !~~ /\S/
+              ?? $line
+              !! $code ~ ';' ~ $line.substr($end)
+        }
+
+        # The analysis of $code, which follows $context (lines already
+        # analyzed, for their declarations): its spans, offsets in $code,
+        # or Nil when it does not parse.
+        method !irak-doc-analyze(Str:D $code, Str:D $context = '') {
+            my $joint = $context ?? "\n" !! '';
+            my %fb = self.irak-feedback($context ~ $joint ~ $code, :!declare);
+            return Nil unless %fb<parsed>;
+            my $skip = $context.chars + $joint.chars;
+            %fb<spans>.grep({ .<from> >= $skip })
+              .map({ %( from => .<from> - $skip, to => .<to> - $skip,
+                        class => irak-doc-class(.<class>) ) }).List
+        }
+
+        # The spans of a block of code. A block often gathers one-line
+        # examples with no `;` between them, so it is analyzed as written,
+        # then with a `;` after each line, then line by line, each line
+        # after the lines before it that parsed.
+        method irak-doc-spans(Str:D $text) {
+            with self!irak-doc-analyze($text) { return $_ }
+            my @lines = $text.split("\n");
+            my @shift;            # where each line starts, in $text and with `;`
+            my ($at, $at-t) = 0, 0;
+            for @lines -> $line {
+                @shift.push: (+$at, +$at-t);
+                $at   += $line.chars + 1;
+                $at-t += irak-doc-terminated($line).chars + 1;
+            }
+            with self!irak-doc-analyze(@lines.map(&irak-doc-terminated).join("\n")) -> @spans {
+                # A span keeps its offset within its line: the `;` comes after it.
+                return @spans.map(-> %s {
+                    my $i = @shift.first({ .[1] <= %s<from> }, :end, :k);
+                    my $d = @shift[$i][1] - @shift[$i][0];
+                    %( from => %s<from> - $d, to => %s<to> - $d, class => %s<class> )
+                }).List;
+            }
+            my @spans;
+            my $context = '';
+            for @lines.kv -> $i, $line {
+                # A line that clashes with the ones before it (a `sub`
+                # declared again) is analyzed alone.
+                with self!irak-doc-analyze($line, $context) // self!irak-doc-analyze($line) {
+                    @spans.append: .map({ %( from => .<from> + @shift[$i][0],
+                                             to   => .<to>   + @shift[$i][0],
+                                             class => .<class> ) });
+                    $context ~= ($context ?? "\n" !! '') ~ irak-doc-terminated($line);
+                }
+            }
+            @spans
+        }
+
+        # A text with its spans, a line at a time, comments in the comment
+        # class.
+        method irak-doc-paint(Str:D $text, @spans, :%sgr = %irak-sgr --> Seq) {
+            my $offset = 0;
+            gather for $text.split("\n") -> $line {
+                my $end      = $offset + $line.chars;
+                my $comment  = irak-doc-comment-start($line);
+                my $code-end = $comment.defined ?? $offset + $comment !! $end;
+                my $out = '';
+                my $pos = $offset;
+                for @spans.grep({ .<from> >= $offset && .<to> <= $code-end }).sort(*.<from>) {
+                    next if .<from> < $pos;
+                    $out ~= $text.substr($pos, .<from> - $pos)
+                          ~ %sgr{.<class>} ~ $text.substr(.<from>, .<to> - .<from>) ~ "\e[0m";
+                    $pos = .<to>;
+                }
+                $out ~= $text.substr($pos, $code-end - $pos);
+                $out ~= %sgr<comment> ~ $line.substr($comment) ~ "\e[0m" if $comment.defined;
+                take $out;
+                $offset = $end + 1;
+            }
+        }
+
+        # A help card (REPL::Help) with its code highlighted as the input
+        # field is. A card shows code in indented columns, two spaces or
+        # more apart: "  @a | sort   a variable starts it". Each cell is
+        # highlighted when it parses as more than naked strings and
+        # keywords, so a cell of prose ("a list, with keys") or a
+        # placeholder (`name args`) stays plain, and so does a lone sigil.
+        # A card is painted once per session (each cell is a parse).
+        method irak-help-paint(Str:D $text, :%sgr = self.irak-highlight --> Str:D) {
+            return $text if %*ENV<NO_COLOR>;
+            state %painted;
+            %painted{$text} //= $text.split("\n").map(-> $line {
+                $line ~~ /^ '  ' \S/
+                  ?? $line.split(/ \s ** 2..* /, :v).map(-> $cell {
+                         $cell ~~ /\S/ ?? self!irak-help-cell(~$cell, %sgr) !! ~$cell
+                     }).join
+                  !! $line
+            }).join("\n")
+        }
+
+        method !irak-help-cell(Str:D $code, %sgr --> Str:D) {
+            return $code unless $code ~~ /<.alnum>/;
+            my @spans = (try self!irak-doc-analyze($code)) // ();
+            @spans = @spans.grep({
+                .<class> ne 'naked-string'
+                  || $code.substr(.<from>, .<to> - .<from>) !~~ /^ <:Lu>+ $/
+            });
+            @spans.first(*.<class> ne 'naked-string' | 'keyword')
+              ?? self.irak-doc-paint($code, @spans, :%sgr).join
+              !! $code
+        }
+
+        # Inline code: a phrase (code with a space, such as `ls -l`) is
+        # highlighted when it parses and reads as more than naked strings;
+        # anything else is bold. Out of context, a lone word would mislead
+        # (`NO_COLOR` would be a naked string), and so would a placeholder
+        # (`name args`, `{ block }`). An all-caps word (`STMT`, `LVALUE`) is
+        # a placeholder, not a naked string. With :statement, the code is a
+        # whole statement, as in an example, so a lone word is read as one.
+        # $resume follows each reset (the bold of the text around).
+        method irak-doc-inline(Str:D $code, :%sgr = %irak-sgr, Str:D :$resume = '',
+                               Bool:D :$statement = False --> Str:D) {
+            if $statement || $code ~~ /\s/ {
+                with self!irak-doc-analyze($code) -> @all {
+                    my @spans = @all.grep({
+                        .<class> ne 'naked-string'
+                          || $code.substr(.<from>, .<to> - .<from>) !~~ /^ <:Lu>+ $/
+                    });
+                    return self.irak-doc-paint($code, @spans, :%sgr).join ~ $resume
+                      if @spans.first(*.<class> ne 'naked-string');
+                }
+            }
+            # A lone word that can only be a variable, or only a path.
+            return %sgr<variable> ~ $code ~ "\e[0m" ~ $resume
+              if $code ~~ /^ <[$@%&]> <[*?!.^]>? [ <.alpha> <[\w-]>* | <[_/!]> ] $/;
+            return %sgr<path> ~ $code ~ "\e[0m" ~ $resume
+              if $code ~~ /^ [ '/' | './' | '../' | '~/' ] <[\w.\-]> \S* $/;
+            "\e[1m" ~ $code ~ "\e[0m" ~ $resume
+        }
 
         # With :!declare, the text is only colored, never rewritten (the
         # highlighted cheat sheet shows its examples as written).
@@ -1453,7 +1644,7 @@ do {
             with $span {
                 my $word = $text.substr(.<from>, .<to> - .<from>);
                 given .<class> {
-                    when 'command' {
+                    when 'command' | 'builtin' {
                         my %k = self.irak-command-kind($word.words.head // $word);
                         return do given %k<kind> {
                             when 'alias'    { "alias {$word.words.head} → %k<what>" }
@@ -2874,7 +3065,7 @@ do {
               Map.new((:text('irak: pick language'),
                        :preview('Choose the language of help and history examples.'))),
               |@help.map({ Map.new((:text("Help: {.<name>}"),
-                                    :preview(REPL::Help.text(.<name>, $language, :keys($!tem.keys))))) });
+                                    :preview(self.irak-help-paint(REPL::Help.text(.<name>, $language, :keys($!tem.keys)))))) });
             my $pos;
             if $mode eq 'help' {
                 my $path = (try self.irak-cursor-path($!tem.buffer, $!tem.offset)) // ();
@@ -2891,7 +3082,7 @@ do {
                 when 'History: add examples' { self!irak-add-examples }
                 when 'irak: pick language'   { self!irak-pick-language }
                 when /^ 'Help: ' (.+) / {
-                    self!tem-page(REPL::Help.text(~$0, $language, :keys($!tem.keys)));
+                    self!tem-page(self.irak-help-paint(REPL::Help.text(~$0, $language, :keys($!tem.keys))));
                 }
             }
         }

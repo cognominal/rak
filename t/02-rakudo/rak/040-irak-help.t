@@ -4,7 +4,7 @@ use nqp;
 # Help from the command palette (rak-plans/features/help.md): the cursor
 # path, the suggested help entry, and Alt-h. No terminal.
 
-plan 7;
+plan 8;
 
 %*ENV<RAKUDO_LINE_EDITOR> = 'none';   # keep the history file alone
 my $repl = REPL.new(nqp::getcomp('Raku'), {}, True);
@@ -113,4 +113,20 @@ subtest 'Alt-h asks for the help palette' => {
     is $tem.take-palette, 'all', 'Alt-x';
     $tem.key($_) for <a b>;
     is $tem.offset, 2, 'the cursor offset';
+}
+
+subtest 'the cards highlight their code as the input field does' => {
+    my %sgr = $repl.irak-sgr;
+    my $card = $repl.irak-help-paint(REPL::Help.text('pipes', 'en'), :%sgr);
+    ok $card.contains(%sgr<command> ~ '^sort' ~ "\e[0m"), 'an external command';
+    ok $card.contains(%sgr<builtin> ~ 'sort-by' ~ "\e[0m"), 'a builtin';
+    ok $card.contains('commands: a Unix pipe'), 'a cell of prose stays plain';
+    ok $card.contains("\n  name args "), 'a placeholder stays plain';
+    my $sigils = $repl.irak-help-paint(REPL::Help.text('sigils', 'en'), :%sgr);
+    ok $sigils.contains("\n  #   "), 'a lone sigil stays plain';
+    ok $sigils.contains('an attribute, with its accessor'), 'prose with a keyword stays plain';
+    is $card.subst(/ \e '[' <[0..9;]>* 'm' /, '', :g), REPL::Help.text('pipes', 'en'),
+      'only colors are added';
+    temp %*ENV<NO_COLOR> = 1;
+    is $repl.irak-help-paint('  git log'), '  git log', 'NO_COLOR';
 }

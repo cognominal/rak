@@ -14,9 +14,9 @@ GLOSSARY.md.
 
 | How | rak mode? |
 |---|---|
-| [1;33m./rak[0m file.rak | yes |
+| [1;4;33m./rak[0m file.rak | yes |
 | a [1m.rakmod[0m module [1muse[0md under [36m./rak[0m | yes |
-| [36m./rak[0m (REPL), [1;33m./rak[0m -e [32m'…'[0m, stdin | yes. This is [1mirak[0m. |
+| [36m./rak[0m (REPL), [1;4;33m./rak[0m -e [32m'…'[0m, stdin | yes. This is [1mirak[0m. |
 | any [1mfile.rak[0m, run by [36m./rak[0m | yes |
 | [1m.raku[0m, [1m.rakumod[0m, [1m.pm6[0m files, even when run by [36m./rak[0m | no, plain Raku |
 | [1mRAKUDO_RAK_FRONTEND=1 RAKU_RAK_MODE=1 rakudo-m …[0m | same as [36m./rak[0m |
@@ -32,7 +32,7 @@ Raku; a [1m.rakmod[0m module is in rak mode, and only the rak frontend finds i
 | [1mRAKUDO_RAK_FRONTEND=1[0m | [1mrakudo-m[0m compiles with the rak frontend ([1mRak::Grammar[0m, [1mRak::Actions[0m). A [1m.rak[0m file is then in rak mode. |
 | [1mRAKU_RAK_MODE=1[0m | A source with no file extension ([1m-e[0m, stdin, the REPL) is in rak mode. Ignored by the default legacy frontend, so pair it with [1mRAKUDO_RAK_FRONTEND=1[0m. |
 
-[36m./rak[0m sets both. Without them, [1;33mrakudo-m[0m file.rak uses the legacy frontend and
+[36m./rak[0m sets both. Without them, [1;4;33mrakudo-m[0m file.rak uses the legacy frontend and
 the file fails to compile as rak. [1mRAKUDO_RAKUAST=1[0m (upstream's RakuAST
 frontend) also honours both gates for now, until the rak code is removed from it.
 
@@ -264,7 +264,7 @@ interpolates [3;96m$name[0m; anything more complex goes in double quotes.
   ([1m.status[0m, [1m.reason[0m: the JSON [1mmessage[0m, or the first line of the body).
 - Headers come from [36m~/.config/rak/http-headers.json[0m (relaxed JSON), keyed by host.
   A value [3;96m$NAME[0m is that environment variable; [1mauth:[0m means [1mAuthorization: Bearer[0m.
-  With nothing configured, [1mapi.github.com[0m uses [1;33mgh[0m auth token.
+  With nothing configured, [1mapi.github.com[0m uses [1;4;33mgh[0m auth token.
 
     // ~/.config/rak/http-headers.json
     { 'api.github.com': { auth: '$GITHUB_TOKEN', 'X-GitHub-Api-Version': '2022-11-28' } }
@@ -343,7 +343,7 @@ Keys of irak's line editor:
 | Ctrl-C | abort the line |
 
 - ↑ and ↓ (also Ctrl-P and Ctrl-N) walk irak's own history and stop at both ends.
-- Ctrl-R opens [1;33matuin[0m search with the line as its query; the entry you pick
+- Ctrl-R opens [1;4;33matuin[0m search with the line as its query; the entry you pick
   replaces the line, and ENTER runs it. It does nothing when atuin is not on
   [1mPATH[0m or [1mRAKUDO_DISABLE_ATUIN[0m is set.
 - TAB completes the selector, [1m->[0m method or file path under the cursor. A
@@ -353,7 +353,7 @@ Keys of irak's line editor:
 - Alt-b and Alt-f move by word, Alt-d deletes a word forward. The other keys are
   the usual shell ones.
 
-Output longer than 5 lines (or the terminal) goes to a pager, [1;33mless[0m -R unless
+Output longer than 5 lines (or the terminal) goes to a pager, [1;4;33mless[0m -R unless
 [1mRAK_PAGER[0m or [1mPAGER[0m says otherwise; an empty [1mRAK_PAGER[0m turns paging off.
 When the pager quits, a summary stays: format, lines and size, then the start of
 the first line. Errors, [3;96m$*ERR[0m and external commands are never paged.
@@ -363,7 +363,7 @@ set [1mIRAK_DEBUG[0m to keep it. After a submission fails, by an error or a no
 exit status, the next prompt is red.
 
 Before the first prompt, irak runs your startup file, [36m~/.config/rak/init.rak[0m: its
-routines and variables are seen by every submission. [1;33m./rak[0m --no-init skips it. The
+routines and variables are seen by every submission. [1;4;33m./rak[0m --no-init skips it. The
 ↑ / ↓ history is in [36m~/.local/state/rak/history[0m. [1mXDG_CONFIG_HOME[0m and
 [1mXDG_STATE_HOME[0m move them, on every platform; irak creates both folders when missing.
 
@@ -373,11 +373,11 @@ A statement whose first word is followed by more words runs a command; so does a
 lone word naming a program on [3;96m$PATH[0m.
 
     [1;33mls[0m -l [3;96m@files[0m [32m"my file"[0m {[31m1[0m+[31m1[0m}   [3;90m# external command; @files gives one argument each[0m
-    [1;33m^sort[0m data.txt                 [3;90m# ^ forces the external command over rak's sort[0m
-    [1;33m^nosuch[0m                        [3;90m# dies: nosuch: command not found[0m
+    [1;4;33m^sort[0m data.txt                 [3;90m# ^ forces the external command over rak's sort[0m
+    [1;4;33m^nosuch[0m                        [3;90m# dies: nosuch: command not found[0m
     [1;3;95mmy[0m [3;96m$out[0m = [32mls[0m                   [3;90m# $out and $_ set to 'ls'[0m
     [1;3;95mmy[0m [3;96m$out[0m = ([1;33mls[0m)                 [3;90m# value used: standard output of ls command captured as a Str[0m
-    ~([1;33mpwd[0m)                         [3;90m# same, in a contextualizer[0m
+    ~([1;4;33mpwd[0m)                         [3;90m# same, in a contextualizer[0m
     [34msay[0m $? == [31m0[0m, $?->exitcode      [3;90m# $? is the last exit status, a Proc[0m
     make 2>err >out >>log <in 2>&1 [3;90m# redirections, touching their target[0m
 
@@ -385,7 +385,7 @@ A path is a command too: [36m./x[0m, [36m~/bin/x[0m, and [36m/bin/ls[0m wh
 In arguments, a leading [1m/[0m starts a naked path and [1mm/[0m starts a regex; write
 [36m./m/x[0m for a relative path named [1mm/…[0m. A leading [1m~[0m or [1m~/[0m is your home
 directory and [1m~name/[0m that user's (the slash matters: [1m~name[0m is a [1m~[0m variable),
-also in redirections: [1;33mls[0m >[36m~/out[0m.
+also in redirections: [1;4;33mls[0m >[36m~/out[0m.
 
 Builtins:
 
@@ -413,12 +413,12 @@ In rak, [1m|[0m is always the pipe, never a junction: a statement is a pipelin
 a [1m|[0m follows its first stage, a command, a load ([1m<file[0m), a dotty subscript, a
 variable or any expression. Commands and rak stages mix.
 
-    [1;33m^printf[0m [32m'b\na\nb\n'[0m | [1;33m^sort[0m | [1;33m^uniq[0m -c   [3;90m# commands: a Unix pipe[0m
-    [1;33mgit[0m log --format=%an | ->unique         [3;90m# a command's output is a Seq of lines[0m
+    [1;4;33m^printf[0m [32m'b\na\nb\n'[0m | [1;4;33m^sort[0m | [1;4;33m^uniq[0m -c   [3;90m# commands: a Unix pipe[0m
+    [1;4;33mgit[0m log --format=%an | ->unique         [3;90m# a command's output is a Seq of lines[0m
     <[36mdata.json[0m | .users | [34mmap[0m *.name;       [3;90m# rak stages only, as in jq[0m
-    [1;33mcurl[0m -s [3;96m$url[0m | from-json | .items;      [3;90m# decode: from-json, from-jsonl[0m
-    [1;33mcurl[0m -s [3;96m$url[0m | .                        [3;90m# show as indented JSON, like jq .[0m
-    .users | [1;33m^wc[0m -l                         [3;90m# values to a command: one line each,[0m
+    [1;4;33mcurl[0m -s [3;96m$url[0m | from-json | .items;      [3;90m# decode: from-json, from-jsonl[0m
+    [1;4;33mcurl[0m -s [3;96m$url[0m | .                        [3;90m# show as indented JSON, like jq .[0m
+    .users | [1;4;33m^wc[0m -l                         [3;90m# values to a command: one line each,[0m
                                             [3;90m#   hashes as YAML[0m
     [3;96m@rows[0m | [1;33msort-by[0m size | [1;33mget[0m name | say   [3;90m# a variable starts it; | say is say(input)[0m
     [ [32m'b'[0m, [32m'c'[0m ] | ->elems                  [3;90m# any expression: 2[0m
