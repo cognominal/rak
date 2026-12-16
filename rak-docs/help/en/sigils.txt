@@ -1,0 +1,20 @@
+Sigils
+
+A sigil starts a variable's name and says what it holds.
+
+  $   a scalar: one value          my $n = 42
+  @   an array: a list of values   my @a = 1, 2, 3
+  %   a hash: keys and values      my %h = a => 1
+  &   a routine, as a value        my &f = &say
+  ~   rak: a native string         my ~who = 'Ada'
+  #   rak: a native integer        my #n = 3
+
+The rak sigils are the type: my Str ~s and my int #n are compile errors.
+
+A twigil, after the sigil, says where the variable lives:
+
+  $.x   an attribute, with its accessor   has $.x
+  $!x   a private attribute               has $!x
+  $*x   a dynamic variable                $*HOME
+
+# is a sigil only before a name: "# " starts a comment.

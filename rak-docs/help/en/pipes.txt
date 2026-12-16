@@ -1,0 +1,22 @@
+Pipes
+
+In rak, | is always the pipe, never a junction: it gives what its left side
+outputs to the stage on its right. Commands and rak stages mix.
+
+  ^printf 'b\na\nb\n' | ^sort | ^uniq -c   commands: a Unix pipe
+  git log --format=%an | ->unique         a command's output is lines
+  <data.json | .users | map *.name;       rak stages only, as in jq
+  @rows | sort-by size | get name | say   a variable starts it
+
+What each stage gets:
+
+  command        its standard input
+  ->meth args    input.meth(args)
+  .path          input.path, a dotty subscript
+  { block }      the input as $_
+  name args      the input as the last argument
+  .              the input shown as JSON
+
+Each stage gets the whole input, not one value at a time: use map for that.
+A junction is written any(1, 2). The stages line, under the input, shows
+what each stage reads and outputs.

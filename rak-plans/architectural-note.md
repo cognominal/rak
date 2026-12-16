@@ -75,6 +75,9 @@ interactive mode of the REPL.
   - It installs irak's line editor (see [Dependencies](#dependencies)).
   - It generates `rak-build-info.nqp` (`tools/build/gen-rak-build-info.pl`), which
     gives the irak banner the repository URL and the HEAD commit.
+  - It generates `REPL-HELP.rakumod` (`tools/build/gen-rak-help.pl`), irak's help
+    sections, from `rak-docs/help`, and the setting reads it before
+    `REPL-TEM.rakumod`.
   - Re-running `Configure.pl` keeps these rules.
 - **`make rak-test`** runs the rak tests, which live in `t/*/rak/`.
   `t/harness6` skips those folders, so `make test` is upstream's suite unchanged.
@@ -235,6 +238,14 @@ The build needs:
 - Perl 5, for `Configure.pl` and `tools/build/*.pl`;
 - git, to fetch NQP, MoarVM and their submodules;
 - network access to `360.zef.pm`, for the line editor tarballs.
+
+It needs no Raku installed beforehand, so a script that `make` runs while it
+builds Rakudo can't be Raku. Until the CORE setting is compiled, the Rakudo in
+the tree doesn't run, and the setting needs what some of these scripts make,
+such as `REPL-HELP.rakumod`. Such a script is Perl (`tools/build/*.pl`) or NQP,
+which is built first (`tools/build/gen-cat.nqp`). A Raku script either runs
+after the build, through `./rak`, as `make rak-cheatsheet` does, or is run by
+hand and its output committed, as upstream's `tools/build/make*.raku` are.
 
 `rak-line-editor.pl` reuses tarballs already in `gen/rak-dists/`, and it only warns
 when it can't download. So a build with no network succeeds, and irak then runs

@@ -11,6 +11,17 @@ Status: WIP. Eight English sections and the mechanism below are done
 (`REPL::Help` in `src/core.c/REPL-TEM.rakumod`, `irak-cursor-path` in
 `src/core.c/REPL.rakumod`, tested by `t/02-rakudo/rak/040-irak-help.t`).
 
+The sections live in `rak-docs/help`, not in the code:
+
+- `sections.txt` lists them in palette order, each with the grammar rules
+  and command names it claims (see below).
+- `LANG/NAME.txt` is a section's text in a language: `en/pipes.txt`.
+  A translation is a new file, such as `fr/pipes.txt`.
+- The build turns them into the setting's `@REPL-HELP-SECTIONS`
+  (`tools/build/gen-rak-help.pl`, writing `gen/moar/REPL-HELP.rakumod`). It
+  rewrites that file only when the help changed, so the setting is recompiled
+  only then. Run `make` after editing a text.
+
 alt h (default) opens the [command palette](palette.md) with the query `Help: `,
 so its fzf menu lists every [help section](../../GLOSSARY.md#help-section), with
 a preview pane. Each section is a palette entry `Help: <section>`. ENTER opens

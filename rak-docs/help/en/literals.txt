@@ -1,0 +1,36 @@
+Literals
+
+Numbers:
+
+  42  1_000             Int
+  0x1f  0b101  0o17     Int in base 16, 2, 8
+  3.14  1/3             Rat: exact
+  1e3                   Num: floating point
+  2i  1+2i              Complex
+  <42>  <1/2>           IntStr, Rat
+
+Strings:
+
+  'it\'s'               no interpolation
+  "a $x {1 + 1}"        $x, @a[], %h<k>, "$x.uc()", {code}
+  "hi ~s, n=#n"         the rak sigils too
+  q:to/END/             a heredoc, up to a line END
+  ls foo                rak: a naked word is a string
+
+Lists of words:
+
+  <a b c>               ("a", "b", "c")
+  «a "b c" $x»          quoted words, interpolated
+  q:w/a b/              words, with a quote adverb
+
+Collections:
+
+  (1, 2)  ()            List
+  [1, 2]                Array
+  { a => 1 }  {}        Hash
+  set(1, 2)             Set
+  1..3  1..^3  ^3       Range
+  /ab+/  rx/a/          Regex
+  \(1, :a)              Capture
+
+Pairs have their own section.

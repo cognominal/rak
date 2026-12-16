@@ -1,0 +1,31 @@
+Shell and irak
+
+Commands:
+
+  ls -l @files {1+1}    a command: @files gives one argument each
+  ^sort data.txt        ^ runs the program, not rak's sort
+  my $out = (ls)        its standard output, as a Str
+  ~(pwd)                the same
+  $?  @?                the last exit status, and every command's
+  cd dir  cd  cd -      builtins; type name lists its meanings
+  alias ll=ls -l        ll src runs ls -l src
+
+Redirections:
+
+  say 1 >out            write, >>out to append, 2>err
+  <in STMT              read $*IN from a file
+  %h <data.json         load: decode the file into %h
+  <data.json            load into $_
+
+irak:
+
+  Enter                 shows how irak reads the line
+  Enter again           runs it
+  $_                    the value of the previous submission
+  - .a                  shows .a, keeps $_
+  -                     alone: pins $_, again: unpins
+  !n  !!n  !p           rerun n, n's value into $_, page again
+  ~/.config/rak/init.rak    run before the first prompt
+
+Spacing is syntax: >out is a redirection, > out a comparison.
+ls as a table, select, sort-by, into: see the nushell section.

@@ -1,0 +1,28 @@
+Pairs and adverbs
+
+A pair is a key and a value. A colonpair used as a modifier is an adverb.
+
+  a => 1         :a(1), the key is quoted
+  :a(1)          a colonpair
+  :a<x y>        :a(("x", "y")), quote words
+  :a   :!a       :a(True), :a(False)
+  :3rd           :rd(3)
+  :$x  :@l  :%m  :&c    the key is the name: :x($x)
+  :~s  :#n       the rak sigils too
+
+Where they are used:
+
+  f :x, :y(2)            named arguments, for sub f(:$x, :$y)
+  f a, b, x => 1         => too, when the key is a bare word
+  sub f(:$x) { }         a named parameter
+  my %h = a => 1, b => 2 a hash from pairs
+  (:a, :b)->Map          a Map from pairs
+  %h.a:exists            subscript adverbs: :exists :delete :k :v :kv :p
+  m:i/abc/  q:w/a b/     regex and quote adverbs
+  \(1, :a)               a Capture: positionals and nameds
+
+A pair's key and value: $p->key and $p->value. $p.key is a dotty
+subscript and gives Nil.
+
+After a naked word, an adverb modifies that word: f a :x is an error.
+Write f :x a, or f a, :x.

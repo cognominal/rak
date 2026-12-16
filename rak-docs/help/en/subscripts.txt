@@ -1,0 +1,26 @@
+Subscripts
+
+A subscript reads into an array, by position, or a hash, by key.
+
+  @a[0]  @a[*-1]      the first, the last
+  @a[1][0]            nested
+  %h<a>  %h{'a'}      a key, a computed key
+  %h<a b>             a slice: two values
+
+rak adds dotty subscripts, after a dot:
+
+  @a.1               @a[1]
+  %h.name            %h<name>
+  %h.'a b'           %h{'a b'}
+  %h."$k"            %h{"$k"}
+  %h.~k              %h{~k}, with my ~k
+  @a.#i              @a[#i], with my #i
+  %h.a.1             %h<a>[1], stacked
+  %h.b.c = 3         an lvalue: creates b
+  .5                 $_[5]; write 0.5 for the number
+
+Adverbs work on both: %h.a:exists, %h.a:delete, @a.1:k.
+
+A dot then a name is a subscript, not a method call: call methods with
+->meth or .meth(). $p.key is Nil, $p->key the pair's key.
+In a string, a dotty subscript is not interpolated: "{%h.a}".

@@ -54,6 +54,7 @@
 
 @bpv(NQP_VERSION_FILE)@ = @nfp(@bpm(BUILD_DIR)@/nqp-version)@
 @bpv(RAK_BUILD_INFO_FORCE)@ = @backend_prefix@-rak-build-info-force
+@bpv(RAK_HELP_FORCE)@ = @backend_prefix@-rak-help-force
 
 @bsv(METAMODEL_ALL_SOURCES)@ = $(COMMON_METAMODEL_SOURCES) \
 						@bsm(METAMODEL_SOURCES)@
@@ -229,6 +230,14 @@
 	$(NOECHO)$(PERL5) @shquot(@script(gen-rak-build-info.pl)@)@ @nfpq(@bpm(BUILD_DIR)@/rak-build-info.nqp)@
 
 @bpm(RAK_BUILD_INFO_FORCE)@:
+
+# irak's help sections (rak-plans/features/help.md), from rak-docs/help, for
+# the setting. Runs on every build, but only touches the file when the help
+# changed, so the setting is not recompiled for nothing.
+@nfp(@bpm(BUILD_DIR)@/REPL-HELP.rakumod)@: @bpm(RAK_HELP_FORCE)@
+	$(NOECHO)$(PERL5) @shquot(@script(gen-rak-help.pl)@)@ @nfpq(rak-docs/help)@ @nfpq(@bpm(BUILD_DIR)@/REPL-HELP.rakumod)@
+
+@bpm(RAK_HELP_FORCE)@:
 
 @gencat(@nfp(@bpm(BUILD_DIR)@/rakudo.nqp)@:			@nfp(@bpm(BUILD_DIR)@/main-version.nqp)@ @nfp(@bpm(BUILD_DIR)@/rak-build-info.nqp)@ @nfp(src/main.nqp)@)@
 @gencat(@nfp(@bpm(BUILD_DIR)@/rakudo-debug.nqp)@:	@nfp(src/rakudo-debug.nqp)@ @nfp(@bpm(BUILD_DIR)@/main-version.nqp)@)@

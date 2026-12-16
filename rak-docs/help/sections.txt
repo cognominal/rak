@@ -1,0 +1,41 @@
+# The help sections of irak's command palette (rak-plans/features/help.md),
+# in palette order. tools/build/gen-rak-help.pl turns this file and the texts
+# into the setting's @REPL-HELP-SECTIONS.
+#
+# A section is a paragraph of `field: value` lines:
+#
+#   name:      the section; its text is LANG/NAME.txt, one file per language
+#   rules:     the grammar rules it is about, for the suggested entry
+#   commands:  the command names it claims instead of the shell section
+#   keys:      yes for the hotkeys section, made from the key bindings
+#
+# A section without a text in the irak language shows the English one.
+
+name: pipes
+rules: rak-pipeline rak-stage rak-pipe-sep
+
+name: sigils
+rules: sigil twigil
+
+name: pairs
+rules: colonpair colonpair-variable quotepair key fatarrow
+       term:sym<fatarrow> term:sym<colonpair>
+
+name: hotkeys
+keys: yes
+
+name: subscripts
+rules: postcircumfix dotty-name-sugar dotty-numeric-index dotty-sigil-index
+       dotty-quote-sugar
+
+name: literals
+rules: number numish integer decimal-number quote circumfix value
+
+name: shell
+rules: rak-command rak-arg rak-piece rak-naked-word rak-tilde rak-alias
+       rak-alias-word rak-redir statement-mod-redir redir-filename
+       redir-naked-filename redir-quoted-filename redir-dquoted-filename
+       redir-var-filename redir-url
+
+name: nushell
+commands: ls drop get into reject select sort-by table
