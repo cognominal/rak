@@ -688,6 +688,8 @@ do {
         has Int  $!tem-commit = 0;      # the first submission not committed
         has Int  $!tem-at     = 0;      # the cursor's row in the live region
         has Bool $!tem-fresh  = False;  # a new input: its prompt gets A and B
+        has Int  $!tem-sourced = -1;    # the submission whose source rows a
+                                        #   full-screen program's hand-over wrote
         # irak: rak's config and state folders were looked at this session.
         has Bool $!irak-dirs-made;
         # irak: the history examples in the line editor's history
@@ -2951,7 +2953,8 @@ do {
                         my @rows;
                         for $!transcript.entries.grep(*.index >= $!tem-commit) -> $e {
                             last unless $e.finished;
-                            @rows.append: $tem.commit-rows($e, :osc133($!tem-osc133));
+                            @rows.append: $tem.commit-rows($e, :osc133($!tem-osc133),
+                              |(:part<body> if $e.index == $!tem-sourced));
                             $!tem-commit = $e.index + 1;
                         }
                         (@rows.List, $final ?? Nil !! $tem.live)
@@ -2990,6 +2993,27 @@ do {
                     $!osc133-out.print: $out ~ "\e[?2026l";
                     $!osc133-out.flush;
                 }
+            }
+        }
+
+        # Inline TEM, as a full-screen program takes the terminal: rak-pty
+        # relays it all from then on, what it writes once back on the normal
+        # screen included. As a shell does, irak writes the submission's
+        # source rows first and erases the rest of the live region; the
+        # program's rows go under them, and its output is committed under
+        # those once it ends.
+        method !tem-hand-inline(--> Nil) {
+            with $!tem -> $tem {
+                my @src = $!transcript.protect: {
+                    with $!transcript.current -> $e {
+                        $!tem-sourced = $e.index;
+                        $tem.commit-rows($e, :osc133($!tem-osc133), :part<source>)
+                    }
+                    else { () }
+                };
+                self!tem-erase-inline;
+                $!osc133-out.print: @src.map({ "$_\e[0m\r\n" }).join;
+                $!osc133-out.flush;
             }
         }
 
@@ -3302,7 +3326,10 @@ do {
                     if $what eq 'full-screen' {
                         # rak-pty writes nothing more until it has the signal
                         $full = True;
-                        $!tem-lock.protect: { $!tem-full = True };
+                        $!tem-lock.protect: {
+                            self!tem-hand-inline if $!tem-inline;
+                            $!tem-full = True;
+                        };
                         $proc.kill(SIGUSR1);
                     }
                     elsif $what.starts-with('keys;') {

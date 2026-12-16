@@ -1143,7 +1143,11 @@ class REPL::TEM {
     # counts lines, and no selection. With :osc133, the marks a shell sends:
     # A before the prompt, B after it, C before the output, D and the exit
     # status after it.
-    method commit-rows($e, Bool :$full, Bool :$osc133 --> List:D) {
+    #
+    # :part<source> gives only the prompt and source rows, as written when a
+    # full-screen program takes the terminal; :part<body> the rest, once it
+    # ended. A body without rows then loses its C and D marks.
+    method commit-rows($e, Bool :$full, Bool :$osc133, Str :$part --> List:D) {
         my @lines = self!lines($e, :commit, :folded(!$full));
         my $n     = $e.source.split("\n").elems;
         my @src   = @lines[^$n].map({ self!wrap($_).Slip });
@@ -1151,11 +1155,20 @@ class REPL::TEM {
         if $osc133 {
             my sub mark($m) { "\e]133;$m\e\\" }
             @src[0] = mark('A') ~ self!after-cols(@src[0], self!width($e.prompt), mark('B'));
-            @body ?? (@body[0] = mark('C') ~ @body[0]) !! (@src[*-1] ~= mark('C'));
             my $d = mark("D;{$e.status // 0}");
-            @body ?? (@body[*-1] ~= $d) !! (@src[*-1] ~= $d);
+            if @body {
+                @body[0] = mark('C') ~ @body[0];
+                @body[*-1] ~= $d;
+            }
+            elsif ($part // '') ne 'source' {
+                @src[*-1] ~= mark('C') ~ $d;
+            }
         }
-        (|@src, |@body).List
+        given $part {
+            when 'source' { @src.List }
+            when 'body'   { @body.List }
+            default       { (|@src, |@body).List }
+        }
     }
 
     # $row with $s put after its first $cols columns, SGR codes taking none;

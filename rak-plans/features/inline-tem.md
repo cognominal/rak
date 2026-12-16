@@ -1,7 +1,7 @@
 # Inline TEM
 
-Status: WIP. Steps 1 and 2 of the [plan](#plan), the model and the driver, are done:
-`IRAK_TEM=inline` draws inline. Replaces the full-screen [TEM](tem.md) once done.
+Status: WIP. Steps 1 to 3 of the [plan](#plan) are done (the model, the driver,
+running submissions): `IRAK_TEM=inline` draws inline. Replaces the full-screen [TEM](tem.md) once done.
 
 [TEM](../../GLOSSARY.md#tem) as first built takes the alternate screen and redraws the
 whole [irak transcript](../../GLOSSARY.md#irak-transcript) there. Inline TEM keeps irak
@@ -136,11 +136,14 @@ From top to bottom:
 
 ### Full-screen programs and the pager
 
-- **Unchanged.** A command that switches to the alternate screen (`vi`, `less`,
-  `top`, `ssh` into a full-screen program) is recognised by rak-pty, as in
-  [TEM's step 3](tem.md#plan). irak stops drawing and relays the terminal until the
-  command ends; the normal screen was not touched, so irak redraws only the live
-  region. The transcript notes "(full screen)" and the exit status.
+- **Handed over as a shell would.** A command that switches to the alternate screen
+  (`vi`, `less`, `top`, `ssh` into a full-screen program) is recognised by rak-pty,
+  as in [TEM's step 3](tem.md#plan), which from then on relays all its output to the
+  terminal, what it writes once back on the normal screen included. So irak writes
+  the submission's prompt and source rows (OSC 133 `A`, `B`), erases the rest of the
+  live region, and stops drawing. When the command ends, its output is committed
+  under what it wrote (`C`, `D`), then the live region is drawn under that. The
+  transcript notes "(full screen)" and the exit status.
 - **The pager** (`Alt-o`, or `p` in the browser) runs `RAK_PAGER` on the alternate
   screen, as today.
 - **A command that draws on the normal screen with cursor motions** (a progress bar,
@@ -255,7 +258,7 @@ with `IRAK_TEM=inline`.
    synchronized output, OSC 133 on committed text, resize, `^Z`, leaving. No
    alternate screen.
 3. **Running submissions.** The output tail and the counts line in the live region;
-   rak-pty's output and full-screen hand-over redrawing only the live region.
+   rak-pty's output; a full-screen hand-over writes the source rows first, as a shell.
 4. **fzf, atuin and the palette inline,** with the 15-row rule. `!tem-hand-over`
    splits into the inline hand-over and the alternate-screen one.
 5. **The transcript browser,** from today's full-screen renderer: `Alt-k`, `PgUp`,

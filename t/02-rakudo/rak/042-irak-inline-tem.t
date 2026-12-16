@@ -4,7 +4,7 @@ use Test;
 # gives the rows to commit for a finished submission, and the live region
 # for a screen size, cut to fit. The tests compare them as text.
 
-plan 7;
+plan 8;
 
 sub transcript() {
     my $t = REPL::Transcript.new;
@@ -199,4 +199,20 @@ subtest 'between submissions' => {
     my $tem = REPL::TEM.new(:transcript(transcript), :status({ %status.Map }), :!color,
       :rows(15), :cols(30));
     is live($tem).join("\n"), '/                       exit 0', 'only the status line';
+}
+
+subtest 'the OSC 133 marks, and the rows in two parts' => {
+    my $t   = transcript;
+    my $tem = REPL::TEM.new(:transcript($t), :rows(20), :cols(30));
+    my sub marks(@rows) { @rows.join("\n").subst(/ \e '[' <[0..9;:]>* 'm' /, '', :g)
+      .subst(/ \e ']133;' (<-[\e]>*) \e '\\' /, { "<$0>" }, :g) }
+    is marks($tem.commit-rows($t[0], :osc133)), "<A>[0] > <B>say \"hi\"\n<C>hi<D;0>",
+      'A and B around the prompt, C and D around the output';
+    is marks($tem.commit-rows($t[1], :osc133)).lines.tail.ends-with('<D;1>'), True,
+      'D has the exit status';
+    is marks($tem.commit-rows($t[0], :osc133, :part<source>)), "<A>[0] > <B>say \"hi\"",
+      'the source rows alone';
+    is marks($tem.commit-rows($t[0], :osc133, :part<body>)), "<C>hi<D;0>",
+      'then the body';
+    is marks($tem.commit-rows($t[2], :part<body>)).lines.elems, 6, 'folded too';
 }

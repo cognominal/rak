@@ -8,7 +8,7 @@ use Test;
 
 my $root = $*PROGRAM.absolute.IO.parent(4);
 plan :skip-all('rak-pty is not built') unless $root.add('rak-pty').x;
-plan 4;
+plan 6;
 
 # A terminal of $rows by $cols: what inline TEM writes on the normal screen
 # (CR, LF, CSI A to D, G, K and J, SGR, synchronized output), with a
@@ -155,4 +155,38 @@ subtest '`tem` leaves inline TEM' => {
     is @lines[$at .. $at + 3].join("\n"), "[0] > say 1\n1\n[0] > tem\nirak: TEM off",
       'then the one that turned TEM off, committed';
     nok @lines.first(/ 'exit ' \d+ $ /), 'no status line left';
+}
+
+subtest 'the output tail of a running submission' => {
+    my $s = session 15, 40, :pause(5),
+      q[for 1..20 { say "line $_"; sleep 0.15 }], q[say 'done'];
+    my $tail = $s.frames.first({
+        .contains('line 5') && .lines.tail.contains('rak/')
+          && !.lines.grep(* eq 'line 1')
+    });
+    ok $tail.defined, 'the tail follows the last lines, over the status line';
+    my @lines = $s.text.lines;
+    my $at = @lines.first(/ ^ '[0] > for 1..20' /, :k);
+    ok $at.defined, 'the submission is committed';
+    my $out = @lines.first('line 1', :k, :end);
+    is @lines[$out ..^ $out + 6].join("\n"),
+      "line 1\nline 2\nline 3\nline 4\nline 5\n… 15 more lines (Alt-k)",
+      'once, folded';
+    is @lines.grep(/ ^ '[0] > for 1..20' /).elems, 1, 'and only once';
+    is @lines.tail(2).join("\n"), "[0] > say 'done'\ndone", 'the next one under it';
+}
+
+subtest 'a full-screen program' => {
+    my $s = session 15, 40, :pause(4), q[say 'before'],
+      q「/bin/sh -c 'printf "\033[?1049h%s" DRA""WN; sleep 0.5; printf "\033[?1049l"; echo after'」,
+      q[say 'next'];
+    ok $s.alt-seen, 'it took the alternate screen';
+    my @lines = $s.text.lines;
+    nok @lines.first(*.contains('DRAWN')), 'what it drew there is gone';
+    is @lines.grep(* eq "[0] > say 'before'").elems, 1, 'the rows above it, once';
+    is @lines.grep(/ ^ '[0] > /bin/sh' /).elems, 1, 'its source rows, once';
+    my $at = @lines.first(/ ^ '[0] > /bin/sh' /, :k);
+    like @lines[$at ^.. *].join("\n"), / ^ [ .* \n ]? 'after' \n '(full screen)' \n /,
+      'then what it printed on the normal screen, and the note';
+    is @lines.tail(2).join("\n"), "[0] > say 'next'\nnext", 'TEM goes on under it';
 }
