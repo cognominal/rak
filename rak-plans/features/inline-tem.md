@@ -1,7 +1,8 @@
 # Inline TEM
 
-Status: WIP. Steps 1 to 3 of the [plan](#plan) are done (the model, the driver,
-running submissions): `IRAK_TEM=inline` draws inline. Replaces the full-screen [TEM](tem.md) once done.
+Status: WIP. Steps 1 to 4 of the [plan](#plan) are done (the model, the driver,
+running submissions, fzf and atuin inline): `IRAK_TEM=inline` draws inline. Replaces
+the full-screen [TEM](tem.md) once done.
 
 [TEM](../../GLOSSARY.md#tem) as first built takes the alternate screen and redraws the
 whole [irak transcript](../../GLOSSARY.md#irak-transcript) there. Inline TEM keeps irak
@@ -279,7 +280,9 @@ with `IRAK_TEM=inline`.
   screen as text, never the escape output. They check: commits end up in the
   scrollback once each, in order; the live region never leaves a stray row; a commit
   taller than the screen; folded and full commits.
-- **tuios smoke tests,** in a real pane:
+- **tuios smoke tests,** in a real pane. fzf and atuin ask the terminal where the
+  cursor is (`CSI 6 n`), which `script` and the screen emulator cannot answer, so
+  their hand-over is tested only there:
   - after three submissions, `capture-pane --scrollback` shows them committed, with a
     failed one's prompt red;
   - `tuios run` in an irak pane returns a submission's output and exit status;

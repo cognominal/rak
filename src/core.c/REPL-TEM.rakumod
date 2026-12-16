@@ -1089,6 +1089,10 @@ class REPL::TEM {
         "\e[2m$lc$gap$rc\e[0m"
     }
 
+    # The input's rows and the cursor in them, as the live region draws
+    # them: what inline TEM leaves on the screen for fzf or atuin under it.
+    method input-rows(--> List:D) { self!input-rows }
+
     # The input's rows, from its prompt, in the colors of its classes, and
     # the cursor's row and column among them.
     method !input-rows(--> List:D) {

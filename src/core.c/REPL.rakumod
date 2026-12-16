@@ -796,7 +796,8 @@ do {
             # atuin draws on stdout. It writes the chosen entry to stderr,
             # unescaped because stderr is a pipe. The `__atuin_accept__:`
             # prefix asks to run the entry at once: irak leaves that to Enter.
-            my $proc   = run($!atuin, <search --interactive>, :err, :%env);
+            my $proc   = run($!atuin, <search --interactive>,
+              |('--inline-height', ~$_ with $!picker-rows), :err, :%env);
             my $choice = $proc.err.slurp(:close).chomp;
             return Nil unless $proc.exitcode == 0;
             $choice .= subst(/^ '__atuin_accept__:'/, '');
@@ -883,6 +884,11 @@ do {
         # Lets the user choose among the items of completion $c in fzf.
         # Returns the chosen item's index, or Nil.
         has Str $!fzf;
+        # Inline TEM's hand-over (!tem-hand-over): fzf and atuin draw
+        # under the input in $!picker-rows rows, or take the alternate
+        # screen when it is 0. Undefined outside it: fzf takes 40% of the
+        # screen, atuin what its config says.
+        has Int $!picker-rows;
         method irak-fzf($c) {
             $!fzf //= run(<sh -c>, 'command -v fzf', :out, :err).out.slurp(:close).trim;
             unless $!fzf {
@@ -892,7 +898,8 @@ do {
             my @items = $c<items>.List;
             # :!select-one never runs the only match; :!sort keeps the
             # items' order; :pos highlights the pos-th match, from 1.
-            my @opts  = '--height=40%', '--layout=reverse', '--exit-0',
+            my @opts  = |(('--height=40%', '--min-height=10') unless $!picker-rows === 0),
+                        '--layout=reverse', '--exit-0',
                         "--delimiter=\t", '--with-nth=2..', "--query=$c<prefix>";
             @opts.push: '--select-1' unless ($c<select-one>:exists) && !$c<select-one>;
             @opts.push: '--no-sort' if ($c<sort>:exists) && !$c<sort>;
@@ -2830,7 +2837,7 @@ do {
                                       :stages($!tem-stages), :counts(RAK-STAGE-COUNTS())) }),
                   # atuin gets the terminal as fzf does
                   :search(-> $query {
-                      self!tem-hand-over({ try self.irak-atuin-search($query) })
+                      self!tem-hand-over(:picker, { try self.irak-atuin-search($query) })
                   }));
                 with %config<keys> -> %keys {
                     $!tem.bind(%keys);
@@ -3196,7 +3203,7 @@ do {
             if $mode eq 'help' {
                 $pos = ((try self.irak-help-suggest($!tem.buffer, $!tem.offset)) // 0) + 1;
             }
-            my $i = self!tem-hand-over: {
+            my $i = self!tem-hand-over: :picker, {
                 try self.irak-fzf: Map.new((
                   :items(@items.List), :prefix($mode eq 'help' ?? 'Help: ' !! ''),
                   :header('irak command palette'), :!select-one, :!sort,
@@ -3216,7 +3223,7 @@ do {
         # file. The history examples already added change language too.
         method !irak-pick-language(--> Nil) {
             my @langs = REPL::HistoryExamples.languages;
-            my $i = self!tem-hand-over: {
+            my $i = self!tem-hand-over: :picker, {
                 try self.irak-fzf: Map.new((
                   :items(@langs.map({ Map.new((:text("{.key}  {.value}"),)) }).List),
                   :prefix(''), :header("irak language: {self!irak-language}")))
@@ -3229,12 +3236,31 @@ do {
 
         # Runs &code with the terminal handed over: the normal screen, in
         # cooked mode. The key supply outlives raw mode, so no key is lost.
-        method !tem-hand-over(&code) {
+        #
+        # Inline TEM and :picker (fzf, atuin): on a screen of 15 rows or more
+        # the picker draws under the input, in 40% of the screen and at least
+        # 10 rows, scrolling the screen up if it must; irak leaves only the
+        # input's rows, the cursor on the row under them, where the picker
+        # leaves it too. On a shorter screen the picker takes the alternate
+        # screen, which gives the live region back untouched. Else (the
+        # pager) the live region is erased, then drawn again.
+        method !tem-hand-over(&code, Bool :$picker) {
             my $in := $!tem-in;
             my $mouse = $!tem-mouse-on;
             self!tem-mouse(False);
             $in.leave-raw-mode(:!nl);
-            if $!tem-inline {
+            my $under = False;
+            if $!tem-inline && $picker {
+                if $!tem.rows >= 15 {
+                    $!picker-rows = ($!tem.rows * 0.4).ceiling max 10;
+                    $under = True;
+                    self!tem-under-input;
+                }
+                else {
+                    $!picker-rows = 0;
+                }
+            }
+            elsif $!tem-inline {
                 self!tem-erase-inline;
             }
             else {
@@ -3242,11 +3268,28 @@ do {
                 $!osc133-out.flush;
             }
             LEAVE {
+                # what the picker left under the input
+                $!osc133-out.print: "\r\e[J" if $under;
+                $!picker-rows = Int;
                 $!osc133-out.print: "\e[?1049h" unless $!tem-inline;
+                $!osc133-out.flush;
                 $in.enter-raw-mode;
                 self!tem-mouse($mouse);
             }
             code()
+        }
+
+        # Inline TEM: only the input's rows, the cursor at the start of the
+        # row under them, where the next draw starts from.
+        method !tem-under-input(--> Nil) {
+            $!tem-lock.protect: {
+                my @rows = $!tem.input-rows[0].list;
+                @rows = @rows.tail($!tem.rows - 1) if @rows >= $!tem.rows;
+                $!osc133-out.print: "\e[?2026h\e[?25l\r" ~ ("\e[{$!tem-at}A" if $!tem-at)
+                  ~ "\e[0m\e[J" ~ @rows.map({ "$_\e[0m\r\n" }).join ~ "\e[?25h\e[?2026l";
+                $!osc133-out.flush;
+                $!tem-at = @rows.elems;
+            }
         }
 
         # TEM's Tab: irak's own completion (irak-tab). Several candidates
@@ -3263,7 +3306,7 @@ do {
             return (put(@items[0]<text>),) if @items == 1;
             $!fzf //= run(<sh -c>, 'command -v fzf', :out, :err).out.slurp(:close).trim;
             return @items.map({ put(.<text>) }).List unless $!fzf;
-            my $i = self!tem-hand-over: { try self.irak-fzf($c) };
+            my $i = self!tem-hand-over: :picker, { try self.irak-fzf($c) };
             $i.defined ?? (put(@items[$i]<text>),) !! ()
         }
 
