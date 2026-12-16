@@ -1,10 +1,10 @@
 use Test;
 
 # TEM (rak-plans/features/tem.md): REPL::TEM draws the transcript and the
-# input on a screen of rows, which these tests compare as text, and a real
-# session in TEM leaves its plain copy in the scrollback.
+# input on a screen of rows, which these tests compare as text. Real
+# sessions are in 043-irak-inline-tem-session.t.
 
-plan 17;
+plan 14;
 
 sub transcript() {
     my $t = REPL::Transcript.new;
@@ -72,13 +72,13 @@ subtest 'keys and bindings' => {
     $tem.begin(:prompt('[1] > '));
     keys $tem, 'Alt-o';
     is $tem.take-page, (1..30).map({ "line $_\n" }).join, 'Alt-o pages the last output';
-    keys $tem, 'Shift-PageUp';
-    is $tem.selected, 2, 'Shift-PgUp selects';
+    keys $tem, 'Alt-k';
+    is $tem.selected, 2, 'Alt-k selects';
     keys $tem, 'k', 'p';
     is $tem.take-page, "Died\n", 'p pages the selected one';
     keys $tem, 'Escape';
 
-    $tem.bind: %(input => %(transcript => ['alt+u', 'shift+pgdown']),
+    $tem.bind: %(input => %(browser => ['alt+u', 'shift+pgdown']),
                  transcript => %(pager => ['ctrl+g'], fold => ['enter']));
     keys $tem, 'Alt-k';
     is $tem.focus, 'input', 'a bound action loses its default keys';
@@ -297,7 +297,6 @@ subtest 'the input in the colors of its classes' => {
     $plain.begin(:prompt('> '));
     keys $plain, |'say 1'.comb;
     is $plain.frame<rows>[0], '> say 1', 'none without color';
-    nok $tem.plain.contains("\e[34m"), 'nor in the copy left in the scrollback';
 }
 
 subtest 'the status line' => {
@@ -313,8 +312,12 @@ subtest 'the status line' => {
     $tem.click(7);
     is $tem.focus, 'input', 'a click on it selects nothing';
     keys $tem, 'Alt-m', 'Alt-f';
-    is $tem.text.lines.tail, '~/git/rak  [1] · mouse off · feedback off · exit 0',
+    is $tem.text.lines.tail, '~/git/rak  irak-tem    [1] · feedback off · exit 0',
       'the modes that are not the default, before the branch';
+    keys $tem, 'Alt-k';
+    like $tem.text.lines.tail, / 'mouse off · feedback off' /,
+      'the mouse is off only in the browser';
+    keys $tem, 'Escape';
     $tem.cols = 30;
     is $tem.text.lines.tail, '~/git/rak         [1] · exit 0', 'too narrow: the modes go too';
     $tem.cols = 12;
@@ -380,92 +383,4 @@ subtest 'the counts line of a running submission' => {
     $t.finish(0);
     $tem.begin(:prompt('[1] > '));
     unlike $tem.text, / '1M' /, 'nor once the submission ended';
-}
-
-subtest 'a session in TEM' => {
-    my $rak = $*PROGRAM.absolute.IO.parent(4).add('rak');
-    my $json = $*TMPDIR.add("irak-tem-{$*PID}.json");
-    LEAVE try $json.unlink;
-    my $keys = 'sleep 4; printf \'say "hi"\r\'; sleep 1; printf \'1 + 2\r\'; sleep 1; '
-      ~ 'printf \'for 1..2 {\r\'; sleep 1; printf \'say $_ }\r\'; sleep 1.5; '
-      ~ 'printf \'\004\'; sleep 1';
-    my $p = run 'sh', '-c', "($keys) | timeout 60 script -qec '$rak' /dev/null", :out, :err,
-      :env(%*ENV, IRAK_TEM => 1, RAK_PAGER => '',
-                  RAKUDO_IRAK_TRANSCRIPT => ~$json);
-    my $screen = $p.out.slurp(:close);
-    $p.err.slurp(:close);
-    ok $screen.contains("\e[?1049h"), 'TEM takes the alternate screen';
-    my $copy = $screen.split("\e[?1049l").tail
-      .subst(/ \e '[' <[0..9;?]>* <[a..zA..Z]> /, '', :g).subst("\r", '', :g);
-    is $copy, q:to/END/, 'and leaves its copy in the scrollback';
-        [0] > say "hi"
-        hi
-        [0] > 1 + 2
-        3
-        [1] > for 1..2 {
-              say $_ }
-        1
-        2
-        END
-    my @entries = Rakudo::Internals::JSON.from-json($json.slurp);
-    is @entries.elems, 3, 'three submissions';
-    is @entries[2]<source>, "for 1..2 \{\nsay \$_ }", 'the continued one whole';
-}
-
-subtest '`tem` turns TEM on and off' => {
-    my $rak = $*PROGRAM.absolute.IO.parent(4).add('rak');
-    my $json = $*TMPDIR.add("irak-tem-on-{$*PID}.json");
-    LEAVE try $json.unlink;
-    # outside TEM, a first Enter shows the feedback and a second one submits
-    my $keys = 'sleep 4; ' ~ ("say 'before'" => 2, 'tem' => 2, "say 'inside'" => 1,
-                              'tem' => 1, "say 'after'" => 2)
-      .map({ "printf '\%s" ~ '\\r' x .value ~ "' \"{.key}\"; sleep 2; " }).join
-      ~ "printf '\\004'; sleep 1";
-    my %env = %*ENV, RAK_PAGER => '', RAKUDO_IRAK_TRANSCRIPT => ~$json;
-    %env<IRAK_TEM>:delete;
-    my $p = run 'sh', '-c', "($keys) | timeout 60 script -qec '$rak' /dev/null", :out, :err, :%env;
-    my $screen = $p.out.slurp(:close);
-    $p.err.slurp(:close);
-    my @parts = $screen.split(/ "\e[?1049" <[hl]> /);
-    is @parts.elems, 3, 'TEM took the alternate screen once, and left it';
-    my sub plain($s) { $s.subst(/ \e '[' <[0..9;?]>* <[a..zA..Z\x20]> /, '', :g).subst("\r", '', :g) }
-    like plain(@parts[0]), / 'before' .* 'irak: TEM on' /, 'turned on';
-    my $copy = plain @parts[2];
-    like $copy, / ^ .*? "say 'inside'" \n 'inside' \n .* 'irak: TEM off' .* 'after' /,
-      'its submissions go into the scrollback when it stops';
-    nok $copy.contains('before'), 'not those that were already there';
-    my @entries = Rakudo::Internals::JSON.from-json($json.slurp);
-    is @entries.map(*<output>).join, "before\nirak: TEM on\ninside\nirak: TEM off\nafter\n",
-      'the transcript has the whole session';
-}
-
-subtest 'the irak config file' => {
-    my $rak = $*PROGRAM.absolute.IO.parent(4).add('rak');
-    my $config = $*TMPDIR.add("irak-tem-config-{$*PID}");
-    $config.add('rak').mkdir;
-    LEAVE { try .unlink for $config.add('rak').dir; try $config.add('rak').rmdir; try $config.rmdir }
-    my sub session(Str:D $toml) {
-        $config.add('rak/irak.toml').spurt: $toml;
-        my $keys = 'sleep 4; printf \'say $_ for 1..6\r\'; sleep 2; printf \'\004\'; sleep 1';
-        my $p = run 'sh', '-c', "($keys) | timeout 60 script -qec '$rak' /dev/null",
-          :out, :err, :env(%*ENV, IRAK_TEM => 1, RAK_PAGER => '', XDG_CONFIG_HOME => ~$config);
-        my $screen = $p.out.slurp(:close);
-        $p.err.slurp(:close);
-        $screen
-    }
-    my sub plain($s) { $s.subst(/ \e '[' <[0..9;?]>* <[a..zA..Z]> /, '', :g).subst("\r", '', :g) }
-    # what TEM leaves in the scrollback, after its screen
-    my sub left(Str:D $toml) { plain session($toml).split("\e[?1049l").tail }
-    is left("fold = 3\nleave = 'folded'\n"), q:to/END/, 'leave folded, fold 3';
-        [0] > say $_ for 1..6
-        1
-        2
-        3
-        … 3 more lines
-        END
-    is left("leave = 'none'\n"), '', 'leave none';
-    like plain(session("fold = -1\nleave = 'all'\ncount-pipes = 1\nbogus = true\n")),
-      / 'fold must be' .* 'leave must be' .* 'count-pipes must be true or false' .*
-        'unknown setting bogus' .* '[0] > say $_ for 1..6' \n 1 \n /,
-      'wrong settings are noted, and left out';
 }

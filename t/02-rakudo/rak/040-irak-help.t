@@ -99,7 +99,7 @@ subtest 'the hotkeys card' => {
       'a changed input key, with its default';
     like $mine, /'v' \s+ 'open the output in the pager (default p)'/,
       'a changed transcript key';
-    like $mine, /'Alt-k Shift-PageUp' \s+ 'select the last submission' \n/,
+    like $mine, /'Alt-k' \s+ 'open the transcript browser on the last submission' \n/,
       'an unchanged key, without default';
     ok $mine.lines.map(*.chars).max <= 80, 'fits 80 columns';
 }

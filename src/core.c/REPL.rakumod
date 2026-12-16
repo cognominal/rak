@@ -665,7 +665,7 @@ do {
         # (rak-plans/features/tem.md). What irak prints goes into it through
         # a REPL::Transcript::Tee on $*OUT.
         has $.transcript = REPL::Transcript.new;
-        # irak: TEM, when IRAK_TEM=1 (rak-plans/features/tem.md): the model,
+        # irak: TEM (rak-plans/features/tem.md, inline-tem.md): the model,
         # the line editor's input it reads keys from, the prompt of the
         # submission being continued, and a pending redraw.
         has $!tem;
@@ -679,13 +679,13 @@ do {
         has $!tem-pty;                  # rak-pty, or '' when there is none
         has Int $!tem-from = 0;         # the first submission TEM drew
         has     $!tem-stages = ();   # the running submission's stages
-        has Str $!tem-leave = 'full';   # what TEM leaves in the scrollback
+        has Bool $!tem-commit-full = False;  # commit = 'full': never fold
+        has %!irak-config-noted;        # the irak config file's reports made
         has $!tem-err;                  # $*ERR and the OSC 133 setting
         has Bool $!tem-osc133;          #   from before TEM
-        # inline TEM (IRAK_TEM=inline, rak-plans/features/inline-tem.md):
-        # the normal screen, a live region under the committed submissions
-        has Bool $!tem-inline = False;
-        # inline TEM: the transcript browser, on the alternate screen
+        # TEM draws inline (rak-plans/features/inline-tem.md): the normal
+        # screen, a live region under the committed submissions; the
+        # transcript browser takes the alternate screen
         has Bool $!tem-browse = False;
         has Int  $!tem-commit = 0;      # the first submission not committed
         has Int  $!tem-at     = 0;      # the cursor's row in the live region
@@ -2328,8 +2328,8 @@ do {
             $*OUT = irak()
               ?? REPL::Transcript::Tee.new(:out($!osc133-out), :$!transcript)
               !! $!osc133-out;
-            # irak: TEM, when IRAK_TEM asks for it; `tem` turns it on later
-            self!tem-start if irak() && %*ENV<IRAK_TEM>;
+            # irak: TEM, unless turned off; `tem` turns it on or off later
+            self!tem-start if irak() && self!tem-wanted;
 
             REPL: loop {
                 # Why doesn't the catch-default in repl-eval catch all?
@@ -2778,12 +2778,22 @@ do {
 
         # The prompt to read: red after a failed submission, in irak on a
         # terminal whose line editor takes escapes in the prompt.
-        # irak: TEM (rak-plans/features/tem.md). REPL::TEM is the model;
-        # these methods give it the terminal: the alternate screen, raw keys
-        # from the line editor, and its frames, drawn whole.
+        # irak: TEM (rak-plans/features/tem.md, inline-tem.md). REPL::TEM is
+        # the model; these methods give it the terminal: raw keys from the
+        # line editor, the live region drawn inline, and the transcript
+        # browser on the alternate screen.
 
-        # Start TEM when IRAK_TEM asks for it and the line editor gives raw
-        # input; False otherwise.
+        # irak starts in TEM unless IRAK_TEM=0, or `tem = false` in the irak
+        # config file, turns it off; the environment wins over the file.
+        # Without it, TEM needs a TERM that is not dumb and rak-pty.
+        method !tem-wanted(--> Bool:D) {
+            with %*ENV<IRAK_TEM> { return so($_) && $_ ne 'false' }
+            return False if (%*ENV<TERM> // '') eq 'dumb';
+            return False unless self!tem-pty;
+            self!irak-config<tem> // True
+        }
+
+        # Start TEM when the line editor gives raw input; False otherwise.
         method !tem-start(--> Bool:D) {
             return False unless self!tem-can-start;
             my $in := self.irak-raw-input;
@@ -2806,22 +2816,20 @@ do {
                 signal(SIGTSTP).tap: {
                     $!tem ?? self!tem-suspend !! run('kill', '-STOP', ~$*PID)
                 };
-                # `exit` leaves the alternate screen first
+                # `exit` commits what ended and erases the live region first
                 my &exit = &*EXIT;
                 PROCESS::<&EXIT> := -> $status { self!tem-stop; exit($status) };
             }
-            # what TEM stops prints into the scrollback: the submissions
-            # from now on, the earlier ones being there already
+            # what came before is in the scrollback already: TEM commits
+            # the submissions from now on
             $!tem-from = ($!transcript.entries.tail andthen .index + 1) // 0;
-            $!tem-inline = (%*ENV<IRAK_TEM> // '') eq 'inline';
             $!tem-commit = $!tem-from;
             $!tem-at     = 0;
             my %config := self!irak-config;
-            $!tem-leave = %config<leave> // 'full';
+            $!tem-commit-full = (%config<commit> // 'folded') eq 'full';
             RAK-COUNT-PIPES(%config<count-pipes> // False);
             $!tem-lock.protect: {
                 $!tem = REPL::TEM.new(
-                  :inline($!tem-inline),
                   |(:fold($_) with %config<fold>),
                   # NO_COLOR wins over the config file
                   :color(!%*ENV<NO_COLOR> && (%config<color> // True)),
@@ -2847,10 +2855,6 @@ do {
                 }
             }
             self!tem-resize;
-            unless $!tem-inline {
-                $!osc133-out.print: "\e[?1049h";
-                $!osc133-out.flush;
-            }
             # external commands run on a pty, into the transcript
             RAK-TERMINAL-RUNNER(-> @argv, :$in, :$err, Mu :$text, :$counter {
                 self!tem-run(@argv, :$in, :$err, :$text, :$counter)
@@ -2928,7 +2932,7 @@ do {
 
         # Draw the whole frame; synchronized output keeps it from flickering.
         method !tem-draw(--> Nil) {
-            if $!tem-inline && !$!tem-browse { self!tem-draw-inline; return }
+            unless $!tem-browse { self!tem-draw-inline; return }
             $!tem-lock.protect: {
                 with $!tem -> $tem {
                     return if $!tem-full;
@@ -2963,6 +2967,7 @@ do {
                         for $!transcript.entries.grep(*.index >= $!tem-commit) -> $e {
                             last unless $e.finished;
                             @rows.append: $tem.commit-rows($e, :osc133($!tem-osc133),
+                              :full($!tem-commit-full),
                               |(:part<body> if $e.index == $!tem-sourced));
                             $!tem-commit = $e.index + 1;
                         }
@@ -3033,7 +3038,6 @@ do {
         # region and the cursor in it as they were, and is drawn again on
         # the way out.
         method !tem-browser(--> Nil) {
-            return unless $!tem-inline;
             my $want = $!tem.focus eq 'transcript';
             return if $want == $!tem-browse;
             $!tem-lock.protect: {
@@ -3118,7 +3122,7 @@ do {
                     self!tem-suspend if $!tem.take-suspend;
                     with $!tem.take-palette -> $mode { self!tem-palette($mode) }
                     self!tem-mouse($!tem.mouse);
-                    if $r ~~ Str:D      { $result = $r; last }
+                    if $r ~~ Str:D      { $result = self!tem-declare($r); last }
                     elsif $r === False { last }
                 }
                 self!tem-draw;
@@ -3126,6 +3130,16 @@ do {
             # what the submission prints shows below it at once
             self!tem-draw;
             $result
+        }
+
+        # TEM's Enter, as the line editor's first one: `my` goes before the
+        # first use of an undeclared variable, and the submission runs so.
+        # Its source in the transcript is the one that ran. An unfinished or
+        # blank input, `!n`, or one the analysis cannot read is left as typed.
+        method !tem-declare(Str:D $text --> Str:D) {
+            return $text if $text ~~ /^ \s* $/ || $text ~~ /^ \s* '!'? '!' \d+ \s* $/;
+            my %f = (try self.irak-feedback($text)) // return $text;
+            %f<incomplete> || !%f<text>.defined ?? $text !! ~%f<text>
         }
 
         # ^C or ^\ while a submission runs (rak-plans/features/tem.md): its
@@ -3152,13 +3166,7 @@ do {
             }
             $!tem-lock.protect: {
                 self!tem-mouse(False);
-                if $!tem-inline {
-                    self!tem-erase-inline;
-                }
-                else {
-                    $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
-                    $!osc133-out.flush;
-                }
+                self!tem-erase-inline;
             }
             $!tem-in.leave-raw-mode(:!nl) if $editing;
             self!tem-echo(True);
@@ -3166,10 +3174,6 @@ do {
             # back, after fg
             self!tem-echo(False);
             $!tem-in.enter-raw-mode if $editing;
-            unless $!tem-inline {
-                $!osc133-out.print: "\e[?1049h";
-                $!osc133-out.flush;
-            }
             self!tem-mouse($!tem.mouse) if $editing;
             self!tem-resize;
             self!tem-draw;
@@ -3181,7 +3185,7 @@ do {
         method !tem-mouse(Bool:D $want --> Nil) {
             # inline TEM leaves the mouse to the terminal on the normal
             # screen: it is on in the transcript browser only
-            my $on = $want && (!$!tem-inline || $!tem-browse);
+            my $on = $want && $!tem-browse;
             return if $on == $!tem-mouse-on;
             $!tem-mouse-on = $on;
             $!osc133-out.print: $on ?? "\e[?1000h\e[?1006h" !! "\e[?1006l\e[?1000l";
@@ -3278,14 +3282,14 @@ do {
             self!tem-mouse(False);
             $in.leave-raw-mode(:!nl);
             my $under = False;
-            my $full = !$!tem-inline || $!tem-browse;
+            my $full = $!tem-browse;
             if $!tem-browse {
                 # from the browser, fzf and atuin take the alternate screen
                 $!picker-rows = 0 if $picker;
                 $!osc133-out.print: "\e[?1049l";
                 $!osc133-out.flush;
             }
-            elsif $!tem-inline && $picker {
+            elsif $picker {
                 if $!tem.rows >= 15 {
                     $!picker-rows = ($!tem.rows * 0.4).ceiling max 10;
                     $under = True;
@@ -3295,12 +3299,8 @@ do {
                     $!picker-rows = 0;
                 }
             }
-            elsif $!tem-inline {
-                self!tem-erase-inline;
-            }
             else {
-                $!osc133-out.print: "\e[?1049l";
-                $!osc133-out.flush;
+                self!tem-erase-inline;
             }
             LEAVE {
                 # what the picker left under the input
@@ -3405,7 +3405,7 @@ do {
                         # rak-pty writes nothing more until it has the signal
                         $full = True;
                         $!tem-lock.protect: {
-                            self!tem-hand-inline if $!tem-inline;
+                            self!tem-hand-inline;
                             $!tem-full = True;
                         };
                         $proc.kill(SIGUSR1);
@@ -3431,9 +3431,8 @@ do {
                 # full-screen program may have left on turned off
                 $!tem-lock.protect: { $!tem-full = False };
                 out("\e[2m(full screen)\e[0m\n");
-                $!osc133-out.print: ($!tem-inline ?? '' !! "\e[?1049h")
-                  ~ "\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1l\e>\e[?25h\e[0m"
-                  ~ ($!tem-inline ?? '' !! "\e[2J");
+                $!osc133-out.print:
+                  "\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1l\e>\e[?25h\e[0m";
                 $!osc133-out.flush;
                 self!tem-draw;
             }
@@ -3455,24 +3454,19 @@ do {
             }
         }
 
-        # Leave TEM: the terminal's scrollback comes back, and the session
-        # is printed into it.
-        # Inline TEM commits what ended and erases the live region: nothing
+        # Leave TEM: it commits what ended and erases the live region; nothing
         # else is left to print.
         method !tem-stop(--> Nil) {
             $!tem-lock.protect: {
                 with $!tem -> $tem {
-                    self!tem-draw-inline(:final) if $!tem-inline;
+                    # out of the browser first
+                    $!osc133-out.print: "\e[?2026l\e[0m\e[?1049l" if $!tem-browse;
+                    $!tem-browse = False;
+                    self!tem-draw-inline(:final);
                     $!tem = Nil;
                     RAK-TERMINAL-RUNNER(Nil);
                     self!tem-mouse(False);
                     self!tem-echo(True);
-                    unless $!tem-inline {
-                        $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
-                        $!osc133-out.print: $!transcript.protect: {
-                            $tem.plain(:from($!tem-from), :leave($!tem-leave))
-                        };
-                    }
                     $!osc133-out.flush;
                     $*OUT.out = $!osc133-out
                       if nqp::istype($*OUT, REPL::Transcript::Tee);
@@ -3513,19 +3507,19 @@ do {
         method !irak-config(--> Map:D) {
             my $file := RAK-XDG-DIR('config').add('irak.toml');
             return Map.new unless $file.f;
+            # the file is read more than once: each report is made once
+            my sub note-once(Str:D $s) { note($s) unless %!irak-config-noted{$s}++ }
             my %c;
             {
                 %c = Rakudo::Internals::RakTOML.decode($file.slurp, ~$file);
-                CATCH { default { note "irak: {.message}"; return Map.new } }
+                CATCH { default { note-once "irak: {.message}"; return Map.new } }
             }
             my sub drop(Str:D $key, Str:D $why) {
-                note "irak: $file: $key $why";
+                note-once "irak: $file: $key $why";
                 %c{$key}:delete;
             }
             drop('fold', 'must be an integer, 0 or more')
               if (%c<fold>:exists) && !(%c<fold> ~~ Int && %c<fold> >= 0);
-            drop('leave', 'must be full, folded or none')
-              if (%c<leave>:exists) && ~%c<leave> !(elem) <full folded none>;
             drop('color', 'must be true or false')
               if (%c<color>:exists) && %c<color> !~~ Bool;
             drop('count-pipes', 'must be true or false')
@@ -3543,19 +3537,27 @@ do {
                     my %h = %c<highlight>;
                     for %h.keys.sort -> $class {
                         if $class !(elem) @irak-classes {
-                            note "irak: $file: highlight.$class is not a class (@irak-classes.join(', '))";
+                            note-once "irak: $file: highlight.$class is not a class (@irak-classes.join(', '))";
                             %h{$class}:delete;
                         }
                         elsif %h{$class} !~~ Str || !irak-sgr-ok(%h{$class}) {
-                            note "irak: $file: highlight.$class must be SGR parameters of the 16 colors, such as \"1;34\"";
+                            note-once "irak: $file: highlight.$class must be SGR parameters of the 16 colors, such as \"1;34\"";
                             %h{$class}:delete;
                         }
                     }
                     %c<highlight> = %h.Map;
                 }
             }
-            for %c.keys.grep({ $_ !(elem) <fold leave color count-pipes keys language highlight> }) {
-                note "irak: $file: unknown setting $_";
+            drop('tem', 'must be true or false')
+              if (%c<tem>:exists) && %c<tem> !~~ Bool;
+            drop('commit', 'must be folded or full')
+              if (%c<commit>:exists) && ~%c<commit> !(elem) <folded full>;
+            for %c.keys.grep({ $_ !(elem) <tem fold commit color count-pipes keys language highlight> }).List {
+                # inline TEM has nothing to hand back as it stops
+                note-once $_ eq 'leave'
+                  ?? "irak: $file: unknown setting leave; what TEM commits is `commit`"
+                  !! "irak: $file: unknown setting $_";
+                %c{$_}:delete;
             }
             %c.Map
         }

@@ -1,9 +1,10 @@
 # TEM
 
-Status: TBD, NEEDSPEC. Full-screen TEM, built opt-in on the `irak-tem` branch, is being
-replaced by [inline TEM](inline-tem.md), which draws on the normal screen
-([ADR 0014](../../docs/adr/0014-tem-draws-inline-on-the-normal-screen.md)). The
-decisions marked *superseded* below are replaced there; the others still hold.
+Status: done. Full-screen TEM, built opt-in on the `irak-tem` branch, is replaced by
+[inline TEM](inline-tem.md), which draws on the normal screen and is how irak starts
+([ADR 0014](../../docs/adr/0014-tem-draws-inline-on-the-normal-screen.md)). Its
+full-screen frame is now the transcript browser's. The decisions marked *superseded*
+below are replaced there; the others still hold.
 
 In [TEM](../../GLOSSARY.md#tem) (terminal editor mode), the irak prompt draws its
 [irak transcript](../../GLOSSARY.md#irak-transcript) full screen. A past submission can
@@ -86,14 +87,15 @@ then still change after it was shown: its prompt turns red when it failed, and a
   beside the startup file, in tuios's style:
 
   ```toml
+  tem         = true
   fold        = 12
-  leave       = 'full'
+  commit      = 'folded'
   color       = true
   count-pipes = false
 
   [keys.input]
-  transcript = ['alt+k', 'shift+pgup']
-  pager      = ['alt+o']
+  browser = ['alt+k', 'shift+pgup']
+  pager   = ['alt+o']
 
   [keys.transcript]
   pager = ['p']
@@ -103,7 +105,8 @@ then still change after it was shown: its prompt turns red when it failed, and a
   when TEM starts; environment variables (`NO_COLOR`, `IRAK_TEM`) override it. rak's
   TOML reader starts with the subset it needs: tables, strings, integers, booleans and
   arrays of strings.
-- **Default keys stay clear of multiplexers.** tuios, zellij and wezterm take `Alt-↑`,
+- **Default keys stay clear of multiplexers.** *`Shift-PgUp` left the defaults with
+  [inline TEM](inline-tem.md#keys), and `Alt-k` opens the transcript browser.* tuios, zellij and wezterm take `Alt-↑`,
   `Alt-↓`, `Alt-←`, `Alt-→`, `Alt-n` and `Alt-p` for their panes, so TEM's defaults
   avoid them: `Alt-k` or `Shift-PgUp` enters the transcript, and `Alt-o` opens the
   pager from the input.

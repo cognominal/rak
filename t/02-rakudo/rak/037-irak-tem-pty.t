@@ -40,8 +40,8 @@ subtest 'output goes into the transcript' => {
     is @e[0]<output>, "on-a-tty\n\e[31mred\e[0m\n", 'the command saw a terminal, colors kept';
     is @e[1]<status>, 3, 'its exit status';
     is @e[2]<output>, "after\n", 'irak goes on';
-    my $copy = plain $screen.split("\e[?1049l").tail.subst("\r", '', :g);
-    like $copy, / 'on-a-tty' \n 'red' /, 'in the scrollback copy too';
+    like plain($screen.subst("\r", '', :g)), / 'on-a-tty' \n 'red' /,
+      'and in the scrollback, committed';
 }
 
 subtest '^C goes to the command' => {

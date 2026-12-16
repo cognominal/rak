@@ -179,7 +179,8 @@ _Avoid_: example submission, seeded entry, demo line.
 <a id="tem"></a>**TEM**:
 Terminal editor mode: the irak prompt keeping its irak transcript and drawing it on the
 terminal's normal screen, inline: it redraws its live region, commits each submission
-once it ends, and shows the whole transcript in the transcript browser. Without TEM,
+once it ends, and shows the whole transcript in the transcript browser. irak starts
+in TEM where it can run. Without TEM (`IRAK_TEM=0`, `tem = false`, a dumb terminal),
 irak reads lines with Terminal::LineEditor and writes to the terminal directly. TEM
 first drew the transcript full screen, on the alternate screen
 ([ADR 0014](docs/adr/0014-tem-draws-inline-on-the-normal-screen.md)).

@@ -284,15 +284,17 @@ Requests go through [1mcurl[0m; without it, through [1mHTTP::UserAgent[0m (R
     7
     [4] > <[36mdata.json[0m       [3;90m# loads into $_ for the next line[0m
 
-ENTER twice runs a line. The first ENTER shows how irak reads it:
+irak starts in TEM, its terminal editor mode: the input is drawn inline, colored as
+you type, with lines under it saying how irak reads it. ENTER runs it, after
+inserting [1mmy[0m before the first use of an undeclared variable ([3;96m$x[0m = [31m1[0m runs as
+[1;3;95mmy[0m [3;96m$x[0m = [31m1[0m), except in a string or for a likely typo. [1mNO_COLOR[0m turns the colors
+off.
 
-- it inserts [1mmy[0m before the first use of an undeclared variable ([3;96m$x[0m = [31m1[0m
-  becomes [1;3;95mmy[0m [3;96m$x[0m = [31m1[0m), except in a string or for a likely typo;
-- it colors each word: keyword, routine, command, naked string, or undeclared.
-
-A second ENTER on the same line within a second runs it. An empty or unfinished line,
-[1m!n[0m, and input that is not a terminal run on the first ENTER. [1mNO_COLOR[0m turns the
-colors off.
+[1mIRAK_TEM=0[0m, or [1mtem = false[0m in [36m~/.config/rak/irak.toml[0m, starts irak with its line
+editor instead, and the [1mtem[0m builtin turns TEM on or off. There, ENTER twice runs a
+line: the first inserts the [1mmy[0m and colors each word (keyword, routine, command,
+naked string, or undeclared); a second ENTER within a second runs it. An empty or
+unfinished line, [1m!n[0m, and input that is not a terminal run on the first ENTER.
 
 [3;96m$_[0m holds the value of the previous submission. A submission that fails, returns
 [1mNil[0m or prints output leaves [3;96m$_[0m unchanged. So does one starting with [1m- [0m: the
@@ -324,6 +326,24 @@ prompt number, the last 1000 are kept):
 | ↑ / ↓ | history, stops at both ends |
 | [1m!p[0m | pages the last output again |
 
+Keys of TEM, beside those of the line editor below:
+
+| Key | Effect |
+|---|---|
+| ENTER | runs the input |
+| Alt-ENTER | adds a line |
+| Alt-k | transcript browser |
+| PgUp | browser, a page up |
+| Alt-o | pages the last output |
+| Alt-y | copies it |
+| Alt-x | command palette |
+
+- Each submission is written once, when it ends, into the terminal's scrollback;
+  an output longer than 12 lines is folded there ([32mcommit[0m = [32m'full'[0m keeps it whole).
+- The transcript browser shows every submission on the alternate screen: [1mk[0m / [1mj[0m
+  select, ENTER folds or expands, [1mp[0m pages, [1my[0m copies, [1mi[0m pulls the source back
+  into the input, [1m/[0m searches, Esc or [1mq[0m goes back.
+
 Keys of irak's line editor:
 
 | Key | Effect |
@@ -353,7 +373,7 @@ Keys of irak's line editor:
 - Alt-b and Alt-f move by word, Alt-d deletes a word forward. The other keys are
   the usual shell ones.
 
-Output longer than 5 lines (or the terminal) goes to a pager, [1;4;33mless[0m -R unless
+Outside TEM, output longer than 5 lines (or the terminal) goes to a pager, [1;4;33mless[0m -R unless
 [1mRAK_PAGER[0m or [1mPAGER[0m says otherwise; an empty [1mRAK_PAGER[0m turns paging off.
 When the pager quits, a summary stays: format, lines and size, then the start of
 the first line. Errors, [3;96m$*ERR[0m and external commands are never paged.

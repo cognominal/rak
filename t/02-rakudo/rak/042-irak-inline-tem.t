@@ -59,7 +59,7 @@ subtest 'the rows to commit' => {
     keys $tem, 'o';
     is $tem.commit-rows($t[2]).elems, 7, 'nor expanded';
 
-    $tem.bind: { input => { transcript => <alt+b> } };
+    $tem.bind: { input => { browser => <alt+b> } };
     is plain($tem.commit-rows($t[2])).tail, '… 25 more lines (Alt-b)',
       'the fold names the key bound';
 
@@ -219,7 +219,7 @@ subtest 'the OSC 133 marks, and the rows in two parts' => {
 
 subtest 'the transcript browser: its keys and `/` search' => {
     my $tem = REPL::TEM.new(:transcript(transcript), :status({ %status.Map }), :!color,
-      :inline, :rows(15), :cols(30));
+      :rows(15), :cols(30));
     my sub status() { plain($tem.frame<rows>).tail }
     $tem.begin(:prompt('[3] > '));
     keys $tem, 'PageUp';

@@ -123,8 +123,9 @@ The tests set environment variables to make the session predictable:
   runs `$*EXECUTABLE` directly instead of the `./rak` wrapper.
 - `RAK_PAGER=''`: no pager. Output longer than a few lines would otherwise
   open the pager and wait for a key no one types.
-- `IRAK_TEM=1` or `IRAK_TEM=inline`: TEM on the alternate screen, or inline
-  TEM ([features/inline-tem.md](../features/inline-tem.md)).
+- `IRAK_TEM=0`: no TEM, for the tests of the line editor. irak starts in
+  [inline TEM](../features/inline-tem.md) otherwise, on a terminal with a line
+  editor; `IRAK_TEM=1` forces it on whatever the irak config file says.
 - `RAKUDO_IRAK_TRANSCRIPT=file.json`: irak writes each submission, its output
   and its status there. Tests read that file instead of parsing the screen
   when what they check is a submission's result.
@@ -136,13 +137,10 @@ The tests set environment variables to make the session predictable:
 What the test reads is the raw byte stream irak sent to the terminal:
 `\r\n` line ends, colors, cursor moves, the alternate screen switch
 (`\e[?1049h`/`\e[?1049l`), synchronized output (`\e[?2026h`/`l`). Tests
-handle it in one of three ways:
+handle it in one of two ways:
 
 - **Strip it.** Remove CSI escapes and `\r` with a regex, then look for
   text: `like $out, / 'oops' /`. Enough for "did the value show".
-- **Split it.** `036-irak-tem.t` and `037-irak-tem-pty.t` split on
-  `\e[?1049l`, the end of the alternate screen, to look at what TEM left in
-  the scrollback.
 - **Play it back.** `043-irak-inline-tem-session.t` has a small terminal
   emulator, the `Screen` class, that applies the escapes to a grid of
   `rows × cols` cells with a scrollback. The test then compares what a person

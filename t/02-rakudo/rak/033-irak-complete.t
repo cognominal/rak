@@ -151,6 +151,7 @@ sub session(@typed, Str:D $pick, :&until!) {
     %env<RAKU_RAK_MODE>       = 1;
     %env<RAKUDO_NO_VERSION>   = 1;
     %env<RAKUDO_LINE_EDITOR>  = 'LineEditor';
+    %env<IRAK_TEM>           = '0';    # the line editor, not TEM
     %env<RAKUDO_DISABLE_ATUIN> = 1;
     %env<RAK_PAGER>           = 'cat';
     %env<FAKE_FZF_PICK>       = $pick;

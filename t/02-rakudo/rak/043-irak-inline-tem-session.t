@@ -4,11 +4,21 @@ use Test;
 # session, typed into `script`, whose output a small terminal emulator plays
 # back. The tests compare its scrollback and screen as text, never the
 # escapes: each submission committed once, in order, no stray row left by
-# the live region, and the OSC 133 marks a shell sends.
+# the live region, and the OSC 133 marks a shell sends. irak starts in TEM
+# unless IRAK_TEM=0 or the irak config file turns it off.
 
 my $root = $*PROGRAM.absolute.IO.parent(4);
 plan :skip-all('rak-pty is not built') unless $root.add('rak-pty').x;
-plan 7;
+plan 10;
+
+# an irak config directory of the tests' own, not the user's
+my $config = $*TMPDIR.add("irak-inline-tem-{$*PID}");
+$config.add('rak').mkdir;
+END { try .unlink for $config.add('rak').dir; try $config.add('rak').rmdir; try $config.rmdir }
+sub irak-toml(Str $toml) {
+    my $file = $config.add('rak/irak.toml');
+    $toml.defined ?? $file.spurt($toml) !! (try $file.unlink);
+}
 
 # A terminal of $rows by $cols: what inline TEM writes on the normal screen
 # (CR, LF, CSI A to D, G, K and J, SGR, synchronized output), with a
@@ -98,8 +108,9 @@ class Raw { has Str $.keys }
 sub raw(Str:D $keys) { Raw.new(:$keys) }
 
 # Typed into a real session on a terminal of $rows by $cols: each item is
-# typed, then Enter, or for raw() sent as it is; then ^D.
-sub session(Int $rows, Int $cols, *@typed, :$pause = 2.5) {
+# typed, then Enter, or for raw() sent as it is; then ^D. %env adds to the
+# environment, which has no IRAK_TEM unless it says so.
+sub session(Int $rows, Int $cols, *@typed, :$pause = 2.5, :%env) {
     my sub sh-quote(Str:D $s) { "'" ~ $s.subst("'", q['\''], :g) ~ "'" }
     my $keys = 'sleep 4; ' ~ @typed.map(-> $t {
         $t ~~ Raw
@@ -107,9 +118,13 @@ sub session(Int $rows, Int $cols, *@typed, :$pause = 2.5) {
           !! "printf '%s\\r' {sh-quote $t}; sleep $pause; "
     }).join ~ "printf '\\004'; sleep 1.5";
     my $rak = $root.add('rak');
+    my %e = %*ENV;
+    %e<IRAK_TEM>:delete;
+    %e<RAK_PAGER XDG_CONFIG_HOME> = '', ~$config;
+    %e{.key} = .value for %env;
     my $p = run 'sh', '-c',
       "($keys) | timeout 90 script -qec 'stty rows $rows cols $cols; $rak' /dev/null",
-      :out, :bin, :err, :env(%*ENV, IRAK_TEM => 'inline', RAK_PAGER => '');
+      :out, :bin, :err, :env(%e);
     my $out = $p.out.slurp(:close).decode; # no newline translation
     $p.err.slurp(:close);
     my $screen = Screen.new(:$rows, :$cols);
@@ -217,4 +232,67 @@ subtest 'the transcript browser' => {
         hi
         END
     is @lines.grep(/ '> say 2' $ /).elems, 1, 'nothing drawn twice';
+}
+
+subtest 'the transcript file, and `my` on Enter' => {
+    my $json = $*TMPDIR.add("irak-inline-tem-{$*PID}.json");
+    LEAVE try $json.unlink;
+    my $s = session 15, 40, 'for 1..2 {', 'say $_ }', '$x = 6 * 7', 'say $x',
+      :env(RAKUDO_IRAK_TRANSCRIPT => ~$json);
+    my @entries = Rakudo::Internals::JSON.from-json($json.slurp);
+    is @entries.elems, 3, 'three submissions';
+    is @entries[0]<source>, "for 1..2 \{\nsay \$_ }", 'the continued one whole';
+    is @entries[1]<source>, 'my $x = 6 * 7', 'Enter declared the variable';
+    is @entries[2]<output>, "42\n", 'so the next one sees it';
+    my @lines = $s.text.lines;
+    is @lines.grep(/ '> my $x = 6 * 7' $ /).elems, 1,
+      'the scrollback shows the source that ran';
+}
+
+subtest 'IRAK_TEM=0, and `tem`' => {
+    # outside TEM, a first Enter shows the feedback and a second one submits
+    my $s = session 15, 40, :env(IRAK_TEM => '0'), raw("say 'before'\r\r"),
+      raw("tem\r\r"), "say 'inside'", 'tem', raw("say 'after'\r\r");
+    my @lines = $s.text.lines;
+    my @at = <before inside after>.map(-> $w { @lines.first($w, :k) });
+    ok @at.all.defined, 'each output is there';
+    ok ([<] @at), 'in order';
+    is @lines.grep('before' | 'inside' | 'after').elems, 3, 'each once';
+    my $on  = @lines.first('irak: TEM on', :k);
+    my $off = @lines.first('irak: TEM off', :k);
+    ok $on.defined && $off.defined && @at[0] < $on < @at[1] < $off < @at[2],
+      'TEM on around the one inside';
+    nok @lines.first(/ 'exit ' \d+ $ /), 'no status line left';
+}
+
+subtest 'the irak config file' => {
+    LEAVE irak-toml(Str);
+    my sub lines(Str:D $toml, *@typed, :%env) {
+        irak-toml($toml);
+        session(15, 40, |@typed, :%env).text.lines
+    }
+    my @lines = lines("fold = 3\n", 'say $_ for 1..6');
+    my $at = @lines.first('[0] > say $_ for 1..6', :k);
+    is @lines[$at ^.. $at + 4].join("\n"), "1\n2\n3\n… 3 more lines (Alt-k)", 'fold = 3';
+    @lines = lines("fold = 3\ncommit = 'full'\n", 'say $_ for 1..6');
+    $at = @lines.first('[0] > say $_ for 1..6', :k);
+    is @lines[$at ^.. $at + 6].join("\n"), "1\n2\n3\n4\n5\n6", "commit = 'full'";
+
+    # in TEM, one Enter runs the input; outside, it shows the feedback
+    @lines = lines("tem = false\n", 'say 6 * 7');
+    nok @lines.first('42'), 'tem = false';
+    @lines = lines("tem = false\n", 'say 6 * 7', :env(IRAK_TEM => '1'));
+    ok @lines.first('42'), 'but IRAK_TEM wins';
+
+    @lines = lines("fold = -1\ncommit = 'all'\ntem = 1\nleave = 'none'\nbogus = true\n",
+      'say $_ for 1..6');
+    # the notes, wrapped at 40 columns, joined again
+    my $text = @lines.join;
+    ok $text.contains('fold must be'), 'a wrong fold is noted';
+    ok $text.contains('commit must be folded or full'), 'a wrong commit';
+    ok $text.contains('tem must be true or false'), 'a wrong tem';
+    ok $text.contains('unknown setting leave; what TEM commits is `commit`'),
+      'leave is gone: the note names commit';
+    is $text.comb('unknown setting bogus').elems, 1, 'each noted once';
+    ok @lines.first('[0] > say $_ for 1..6'), 'and the session goes on';
 }

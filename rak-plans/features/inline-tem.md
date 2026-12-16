@@ -1,9 +1,8 @@
 # Inline TEM
 
-Status: WIP. Steps 1 to 5 of the [plan](#plan) are done (the model, the driver,
-running submissions, fzf and atuin inline, the transcript browser):
-`IRAK_TEM=inline` draws inline. Replaces
-the full-screen [TEM](tem.md) once done.
+Status: done. The six steps of the [plan](#plan) are in: inline TEM is how irak
+starts, and `IRAK_TEM=0` opts out. It replaces the full-screen [TEM](tem.md), whose
+frame is now the transcript browser's.
 
 [TEM](../../GLOSSARY.md#tem) as first built takes the alternate screen and redraws the
 whole [irak transcript](../../GLOSSARY.md#irak-transcript) there. Inline TEM keeps irak
@@ -92,6 +91,12 @@ From top to bottom:
 
 ### Committing
 
+- **Enter runs the input, declared.** As the line editor's first `Enter` does, `Enter`
+  puts `my` before the first use of an undeclared variable, then runs the input so
+  rewritten: `$x = 1` runs as `my $x = 1`, and that is the source committed and kept
+  in the transcript. The live feedback already showed what the line means, so one
+  `Enter` is enough. An unfinished input, a blank one, `!n`, and one the analysis
+  cannot read run as typed.
 - **When.** A submission is committed once it has ended: succeeded, failed, or
   [interrupted](../../GLOSSARY.md#interrupted-submission). Nothing of it reaches the
   scrollback before.
@@ -202,7 +207,7 @@ Only the keys that change from [TEM's table](tem.md#keys):
 | `Alt-o` | pager | pager |
 
 - `Shift-PgUp` is left out of the defaults: most terminals scroll their own scrollback
-  with it and irak never sees it. It can still be bound to `transcript` in
+  with it and irak never sees it. It can still be bound to `browser` in
   `[keys.input]`.
 - `Alt-o` and `Alt-y` from the input act on the last submission, as they do with no
   submission selected today.
@@ -237,8 +242,9 @@ Only the keys that change from [TEM's table](tem.md#keys):
   file, starts irak with Terminal::LineEditor, as before TEM. The environment wins over
   the file. The `tem` builtin still turns TEM on or off mid-session.
 - **Tests** that drive irak through `script` or a pipe set `IRAK_TEM=0` when they test
-  the line editor, as `t/02-rakudo/rak/041-irak-highlight-config.t` does already.
-  `IRAK_TEM=1` is no longer needed and stays accepted.
+  the line editor, as `041-irak-highlight-config.t`, `032-irak-atuin-search.t` and
+  `033-irak-complete.t` do; those that set `RAKUDO_LINE_EDITOR=none` get no TEM
+  anyway. `IRAK_TEM=1` is no longer needed and stays accepted.
 
 ### Settings
 
@@ -252,14 +258,15 @@ In the [irak config file](../../GLOSSARY.md#irak-config-file):
 
 - `leave` goes: inline TEM has nothing to hand back. An irak config file that still
   sets it gets the usual report for an unknown key, which names `commit`.
-- `[keys.input]` gains `browser` (default `alt+k`, `pgup`); `transcript` is kept as a
-  synonym of it.
+- A wrong value is reported once and left out, as for the other keys.
+- `[keys.input]` gains `browser` (default `alt+k`); `transcript` is kept as a synonym
+  of it. `PgUp` stays bound to `page-up`, which from the input opens the browser one
+  page up.
 
 ## Plan
 
-On a branch of its own (`irak-inline-tem`), in steps that can each be merged. Until
-the last step, full-screen TEM stays what `IRAK_TEM=1` starts; inline TEM is started
-with `IRAK_TEM=inline`.
+On a branch of its own (`irak-inline-tem`), in steps that can each be merged. All
+six are done.
 
 1. **The model.** Split what `REPL::TEM` lays out into the live region and the
    committed rows: a method that gives the rows to commit for a finished submission
@@ -278,7 +285,9 @@ with `IRAK_TEM=inline`.
 6. **Settings and default.** `tem` and `commit` in the config file, `leave` dropped,
    inline TEM the default, `IRAK_TEM=0` the opt-out. Full-screen TEM's drawing code
    goes, but for what the browser uses. Update [TEM](tem.md),
-   [irak feedback](irak-feedback.md), [paging](paging.md) and the tutorials.
+   [irak feedback](irak-feedback.md), [paging](paging.md) and the tutorials. Done,
+   with `Enter` adding `my` as the line editor does
+   ([Committing](#committing)).
 
 ## Tests
 

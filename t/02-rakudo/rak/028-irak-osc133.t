@@ -55,6 +55,7 @@ sub session(Str:D $line, :&until!, :$editor = True, :$disable, :$enter = "\r\r",
     %env<RAKUDO_DISABLE_OSC133>:delete;
     %env<RAKUDO_DISABLE_OSC133> = 1 if $disable;
     %env<RAKUDO_LINE_EDITOR>    = $editor ?? 'LineEditor' !! 'none';
+    %env<IRAK_TEM>              = '0';    # TEM's marks are tested in 043
     %env<RAK_PAGER>             = $pager;
 
     my $proc  = Proc::Async.new(:w, $script, '-qec',

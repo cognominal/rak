@@ -108,9 +108,8 @@ hello
 ```
 
 - `[0] >` est l'**invite** (*prompt*) d'irak : irak vous attend. Le nombre compte ce que
-  vous avez tapé jusque-là. Vous tapez ce qui suit l'invite, puis deux fois ENTRÉE : la
-  première montre comment irak lit la ligne, la seconde l'exécute
-  ([section 1.3](#13-votre-première-soumission)).
+  vous avez tapé jusque-là. Vous tapez ce qui suit l'invite, puis ENTRÉE pour
+  l'exécuter ([section 1.3](#13-votre-première-soumission)).
 - Les lignes sans invite sont la réponse d'irak. Vous ne les tapez pas.
 - Le texte qui suit `#` et une espace est un **commentaire** : une note pour le lecteur
   humain, ignorée par irak. Inutile de taper les commentaires.
@@ -207,13 +206,11 @@ hello
 `say` est une **routine** : un comportement nommé, intégré à rak. `say` affiche ce qui
 le suit, puis passe à la ligne. `hello` est ce qu'il affiche.
 
-Vous avez appuyé deux fois sur ENTRÉE. La première n'exécute pas la ligne : irak
-montre comment il la lit, en colorant chaque mot selon ce qu'il est. Ici `say` est
-coloré comme une routine et `hello` comme une chaîne nue, un mot qui vaut pour
-lui-même. La seconde ENTRÉE, dans la seconde et sur la même ligne, l'exécute. Si vous
-attendez plus longtemps, ou si vous modifiez la ligne, l'ENTRÉE suivante montre de
-nouveau la lecture. Les exemples de ce tutoriel montrent la ligne telle que vous la
-tapez, sans la seconde ENTRÉE.
+Pendant que vous tapez, irak montre comment il lit la ligne : il colore chaque mot
+selon ce qu'il est, et les lignes sous la saisie nomment la partie sous le curseur. Ici
+`say` est coloré comme une routine et `hello` comme une chaîne nue, un mot qui vaut
+pour lui-même. ENTRÉE exécute la ligne, et irak l'écrit au-dessus de l'invite
+suivante, avec sa sortie.
 
 | Couleur    | Le mot est            | Exemple         |
 |------------|-----------------------|-----------------|
@@ -223,11 +220,16 @@ tapez, sans la seconde ENTRÉE.
 | jaune      | une chaîne nue        | `hello`         |
 | rouge      | un nom non déclaré    | `$ctiy`         |
 
-Une ligne vide, une ligne inachevée
-([section 1.4](#14-sortir-interrompre-se-débloquer)) et `!n`
-([section 6.3](#63-rappeler-des-soumissions-précédentes)) s'exécutent dès la première
-ENTRÉE. Si les couleurs vous gênent, définissez la variable d'environnement `NO_COLOR`
-avant de lancer irak.
+Si les couleurs vous gênent, définissez la variable d'environnement `NO_COLOR` avant
+de lancer irak.
+
+> **Sans TEM.** Cette façon d'éditer est le mode éditeur de terminal d'irak, TEM.
+> Lancé avec `IRAK_TEM=0`, ou après que la commande `tem` a éteint TEM, irak prend un
+> simple éditeur de ligne, où deux ENTRÉE exécutent une ligne : la première montre
+> les couleurs, la seconde, dans la seconde et sur la même ligne, l'exécute. Une ligne
+> vide, une ligne inachevée ([section 1.4](#14-sortir-interrompre-se-débloquer)) et
+> `!n` ([section 6.3](#63-rappeler-des-soumissions-précédentes)) s'y exécutent dès la
+> première ENTRÉE.
 
 Essayez-en quelques autres :
 
@@ -1863,9 +1865,9 @@ fautes de frappe :
 Variable '$ctiy' is not declared.  Did you mean '$city'?
 ```
 
-Si vous oubliez `my`, irak l'ajoute à votre première ENTRÉE, devant la première
-utilisation de la variable. Vous tapez la première ligne, irak affiche la deuxième, et votre
-seconde ENTRÉE l'exécute :
+Si vous oubliez `my`, irak l'ajoute quand vous appuyez sur ENTRÉE, devant la première
+utilisation de la variable, et exécute la ligne ainsi. Vous tapez la première ligne ; ce
+qui reste au-dessus de l'invite suivante est la deuxième :
 
 ```
 > $town = 'Lyon'
@@ -1875,7 +1877,7 @@ Lyon
 
 irak n'ajoute `my` que là où il a un sens : pas dans une chaîne, et jamais à un nom qui
 ressemble à une faute de frappe sur une variable déclarée. Dans `say $ctiy`, `$ctiy`
-reste tel quel, coloré en rouge, et la seconde ENTRÉE donne l'erreur ci-dessus.
+reste tel quel, coloré en rouge, et ENTRÉE donne l'erreur ci-dessus.
 
 Un nom de variable commence par un symbole, ici `$`, suivi de lettres, de chiffres, de
 `_` ou de `-` : `$city`, `$file-count`, `$max_size`, `$x2`. Évitez les lettres

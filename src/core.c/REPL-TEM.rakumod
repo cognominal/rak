@@ -1,8 +1,10 @@
 # REPL-TEM.rakumod — irak's terminal editor mode (rak-plans/features/tem.md)
 #
-# TEM draws the irak transcript and the input below it as a full screen.
-# This class is the model: it lays the transcript out as screen rows, edits
-# the input and moves through the transcript, one key at a time. It never
+# TEM draws the input inline, under the transcript that it commits to the
+# scrollback; the transcript browser shows it whole, on the alternate screen
+# (rak-plans/features/inline-tem.md). This class is the model: it lays the
+# transcript out as screen rows, edits the input and moves through the
+# transcript, one key at a time. It never
 # touches the terminal: REPL.rakumod reads the keys, gives them to it by
 # name and draws its frames, and tests do the same on no terminal at all.
 #
@@ -10,8 +12,8 @@
 # itself, else `Ctrl-M`, `Backspace`, `CursorUp`, `Alt-k`, `Alt-\r`
 # (Alt-Enter), `Shift-PageUp`, … %.keys binds those that act on the
 # transcript, which .bind changes. The mouse comes as `click` (a screen row) and
-# `wheel`; `mouse` says whether the terminal should report it, which Alt-m
-# toggles.
+# `wheel`; `mouse` says whether the terminal should report it in the browser,
+# which Alt-m toggles.
 #
 # Below the input, the feedback lines (rak-plans/features/irak-feedback.md):
 # the stages line, a field under each pipeline stage of the cursor's line,
@@ -142,6 +144,7 @@ class REPL::Help {
 
     # In the order the help lists them.
     my constant ACTION-HELP = (
+        browser    => 'open the transcript browser on the last submission',
         transcript => 'select the last submission',
         prev       => 'select the previous submission',
         next       => 'select the next submission',
@@ -194,7 +197,7 @@ class REPL::Help {
         my %default = tem-default-keys();
         my @out = 'Hotkeys', '',
           'The keys below are set in irak.toml, [keys.input] and',
-          '[keys.transcript]: transcript = [\'alt+k\', \'shift+pgup\'].', '';
+          '[keys.transcript]; in [keys.input], browser = [\'alt+k\', \'shift+pgup\'].', '';
         my $changed;
         for <input transcript> -> $section {
             @out.push: $section eq 'input'
@@ -242,12 +245,12 @@ class REPL::Help {
 }
 
 # The actions keys can be bound to (rak-plans/features/tem.md#keys).
-my constant TEM-ACTIONS = set <transcript prev next fold pull pager copy
+my constant TEM-ACTIONS = set <browser transcript prev next fold pull pager copy
   page-up page-down half-up half-down input feedback mouse palette help>;
 
 my sub tem-default-keys() {
     input => {
-        transcript => <Alt-k Shift-PageUp>,
+        browser    => <Alt-k>,
         pager      => <Alt-o>,
         copy       => <Alt-y>,
         feedback   => <Alt-f>,
@@ -269,6 +272,7 @@ my sub tem-default-keys() {
         half-up    => <Ctrl-U>,
         half-down  => <Ctrl-D>,
         input      => <Escape Ctrl-[>,
+        mouse      => <Alt-m>,
     }
 }
 
@@ -355,8 +359,7 @@ class REPL::TEM {
     has Bool $!cancelled = False;
     has Str  $!page;             # an output to show in the pager
     has Str  $!copy;             # an output to copy (OSC 52)
-    has Bool $.mouse = True;     # the terminal reports the mouse
-    has Bool $.inline = False;   # inline TEM: no mouse on the normal screen
+    has Bool $.mouse = True;     # the terminal reports it in the browser
     has      @!row-index;        # the submission on each screen row, or Nil
 
     # the transcript
@@ -459,8 +462,8 @@ class REPL::TEM {
         }
     }
 
-    # The focus back on the input, as Escape does: inline, that closes
-    # the transcript browser.
+    # The focus back on the input, as Escape does: that closes the
+    # transcript browser.
     method focus-input(--> Nil) { self!to-input }
 
     # The wheel: $d notches, up when negative.
@@ -506,18 +509,19 @@ class REPL::TEM {
 
     method !act(Str:D $action --> Nil) {
         given $action {
-            when 'transcript' | 'prev' { self!select(-1) }
+            # `transcript` is the name `browser` had before TEM went inline
+            when 'browser' | 'transcript' | 'prev' { self!select(-1) }
             when 'next'      { self!select(+1) }
             when 'fold'      { self!toggle }
             when 'pull'      { self!pull }
             when 'pager'     { self!page-selected }
             when 'copy'      { self!copy-selected }
             when 'page-up'   {
-                # inline, the transcript is only in the browser
-                self!select(-1) if $!inline && $!focus eq 'input';
+                # from the input, it opens the browser a page up
+                self!select(-1) if $!focus eq 'input';
                 self!scroll-by(+($!rows - 1));
             }
-            when 'page-down' { self!scroll-by(-($!rows - 1)) unless $!inline && $!focus eq 'input' }
+            when 'page-down' { self!scroll-by(-($!rows - 1)) unless $!focus eq 'input' }
             when 'half-up'   { self!scroll-by(+($!rows div 2)) }
             when 'half-down' { self!scroll-by(-($!rows div 2)) }
             when 'input'     { self!to-input }
@@ -883,7 +887,8 @@ class REPL::TEM {
         if $fold && self!foldable($e) {
             my $show = $!fold-show min $!fold;
             my $more = @body - $show;
-            my $key  = $commit && %!keys<input><transcript> ?? %!keys<input><transcript>.list.head !! Nil;
+            my $open = $commit && (%!keys<input><browser> || %!keys<input><transcript>);
+            my $key  = $open ?? $open.list.head !! Nil;
             @lines.append: @body[^$show];
             @lines.push: "\e[2m… $more more line{'s' if $more != 1}{" ($key)" if $key}\e[0m";
         }
@@ -1113,8 +1118,8 @@ class REPL::TEM {
         my $prompt  = !$!editing && $current ?? $current.prompt !! $!prompt;
         my $number  = $prompt ~~ /^ \s* ('[' \d+ ']') / ?? ~$0 !! '';
         my @modes;
-        # inline, the mouse is the browser's only
-        @modes.push: 'mouse off'    unless $!mouse || $!inline && $!focus eq 'input';
+        # the mouse is the browser's only
+        @modes.push: 'mouse off'    unless $!mouse || $!focus eq 'input';
         @modes.push: 'feedback off' unless $!show-feedback;
         my ($state, $bad);
         if !$!editing && $current {
@@ -1375,19 +1380,6 @@ class REPL::TEM {
     method text(--> Str:D) {
         self.frame<rows>.map(*.subst(/ \e '[' <[0..9;:]>* 'm' /, '', :g).trim-trailing)
           .join("\n").subst(/ \n+ $ /, '')
-    }
-
-    # The transcript as irak would have printed it: unfolded and not
-    # wrapped, for the scrollback when TEM ends.
-    # :from leaves out the submissions before that index.
-    # The submissions from $from on, for the scrollback when TEM stops, with
-    # no selection or color but failures': with $leave full, the outputs in
-    # full; folded, as they are shown; none, nothing.
-    method plain(Int :$from = 0, Str:D :$leave = 'full' --> Str:D) {
-        return '' if $leave eq 'none';
-        $!transcript.entries.grep(*.index >= $from)
-          .map({ self!lines($_, :plain, :folded($leave eq 'folded')).map(* ~ "\n").join })
-          .join
     }
 }
 

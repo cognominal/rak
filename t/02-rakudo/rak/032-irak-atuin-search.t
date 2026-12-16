@@ -53,6 +53,7 @@ sub session(Str:D $typed, Str:D $choice, :&until!) {
     %env<RAKU_RAK_MODE>       = 1;
     %env<RAKUDO_NO_VERSION>   = 1;
     %env<RAKUDO_LINE_EDITOR>  = 'LineEditor';
+    %env<IRAK_TEM>           = '0';    # the line editor, not TEM
     %env<RAK_PAGER>           = 'cat';
     %env<XDG_CONFIG_HOME>     = $root.add('config').absolute;
     %env<XDG_STATE_HOME>      = $root.add('state').absolute;
