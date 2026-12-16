@@ -1,0 +1,158 @@
+use Test;
+
+# Inline TEM's driver (rak-plans/features/inline-tem.md, step 2): a real
+# session, typed into `script`, whose output a small terminal emulator plays
+# back. The tests compare its scrollback and screen as text, never the
+# escapes: each submission committed once, in order, no stray row left by
+# the live region, and the OSC 133 marks a shell sends.
+
+my $root = $*PROGRAM.absolute.IO.parent(4);
+plan :skip-all('rak-pty is not built') unless $root.add('rak-pty').x;
+plan 4;
+
+# A terminal of $rows by $cols: what inline TEM writes on the normal screen
+# (CR, LF, CSI A to D, G, K and J, SGR, synchronized output), with a
+# scrollback. Escapes it does not know change nothing; the alternate screen
+# is noted and what is written there dropped, the cursor restored as it ends.
+class Screen {
+    has Int $.rows;
+    has Int $.cols;
+    has @.screen;
+    has @.scrollback;
+    has @.marks;            # the OSC 133 marks, in order
+    has Bool $.alt-seen = False;
+    has Bool $.cleared  = False;  # CSI 2 J or 3 J
+    has @.frames;           # the text at the end of each synchronized write
+    has Int $!r = 0;
+    has Int $!c = 0;
+    has Bool $!wrap = False;    # a row was filled: the next character wraps
+    has Bool $!alt  = False;
+    has      @!saved;           # the cursor, saved as the alternate screen starts
+
+    submethod TWEAK() { @!screen = (^$!rows).map({ self!blank }) }
+    method !blank() { [' ' xx $!cols] }
+    method !lf() {
+        if $!r == $!rows - 1 {
+            @!scrollback.push: @!screen.shift.join.trim-trailing;
+            @!screen.push: self!blank;
+        }
+        else { $!r++ }
+    }
+
+    method feed(Str:D $s --> Nil) {
+        for $s.comb(/ \e '[' <[\x30..\x3F]>* <[\x20..\x2F]>* <[\x40..\x7E]>
+                    | \e ']' .*? [ \x07 | \e '\\' ]
+                    | \e .
+                    | . /) -> $t {
+            if $t.starts-with("\e[") {
+                my $p = $t.substr(2, *-1);
+                given $t.substr(*-1) {
+                    when 'h' | 'l' {
+                        if $p eq '?1049' {
+                            $!alt = $_ eq 'h';
+                            $!alt ?? (@!saved = $!r, $!c) !! (($!r, $!c) = @!saved);
+                            $!alt-seen ||= $!alt;
+                        }
+                        @!frames.push: self.text if $p eq '?2026' && $_ eq 'l' && !$!alt;
+                    }
+                    next if $!alt;
+                    when 'A' { $!r = 0 max $!r - ($p || 1); $!wrap = False }
+                    when 'B' { $!r = $!rows - 1 min $!r + ($p || 1); $!wrap = False }
+                    when 'C' { $!c = $!cols - 1 min $!c + ($p || 1); $!wrap = False }
+                    when 'D' { $!c = 0 max $!c - ($p || 1); $!wrap = False }
+                    when 'G' { $!c = $!cols - 1 min ($p || 1) - 1; $!wrap = False }
+                    when 'K' { @!screen[$!r][$_] = ' ' for $!c ..^ $!cols }
+                    when 'J' {
+                        if $p eq '2' | '3' { $!cleared = True; next }
+                        @!screen[$!r][$_] = ' ' for $!c ..^ $!cols;
+                        @!screen[$_] = self!blank for $!r + 1 ..^ $!rows;
+                    }
+                }
+            }
+            elsif $t.starts-with("\e]133;") {
+                @!marks.push: $t.substr(6).subst(/ [ \x07 | \e '\\' ] $ /, '');
+            }
+            elsif $!alt || $t.starts-with("\e") { }
+            elsif $t eq "\r" { $!c = 0; $!wrap = False }
+            elsif $t eq "\n" { self!lf; $!wrap = False }
+            elsif $t eq "\r\n" { $!c = 0; self!lf; $!wrap = False }  # one grapheme
+            elsif $t.ord < 32 { }
+            else {
+                if $!wrap { $!c = 0; self!lf; $!wrap = False }
+                @!screen[$!r][$!c] = $t;
+                $!c == $!cols - 1 ?? ($!wrap = True) !! $!c++;
+            }
+        }
+    }
+
+    # The scrollback, then the screen, without trailing blanks.
+    method text(--> Str:D) {
+        (|@!scrollback, |@!screen.map(*.join.trim-trailing)).join("\n").subst(/ \n+ $ /, '')
+    }
+}
+
+# Typed into a real session on a terminal of $rows by $cols: each item is
+# typed, then Enter; then ^D.
+sub session(Int $rows, Int $cols, *@typed, :$pause = 2.5) {
+    my sub sh-quote(Str:D $s) { "'" ~ $s.subst("'", q['\''], :g) ~ "'" }
+    my $keys = 'sleep 4; ' ~ @typed.map(-> $t {
+        "printf '%s\\r' {sh-quote $t}; sleep $pause; "
+    }).join ~ "printf '\\004'; sleep 1.5";
+    my $rak = $root.add('rak');
+    my $p = run 'sh', '-c',
+      "($keys) | timeout 90 script -qec 'stty rows $rows cols $cols; $rak' /dev/null",
+      :out, :bin, :err, :env(%*ENV, IRAK_TEM => 'inline', RAK_PAGER => '');
+    my $out = $p.out.slurp(:close).decode; # no newline translation
+    $p.err.slurp(:close);
+    my $screen = Screen.new(:$rows, :$cols);
+    $screen.feed($out);
+    $screen
+}
+
+subtest 'submissions are committed once each, in order' => {
+    my $s = session 15, 40, 'say "hi"', '1 + 2', 'for 1..2 {', 'say $_ }',
+      'die "oops"', 'say (1..30).join("\n")';
+    nok $s.alt-seen, 'no alternate screen';
+    nok $s.cleared, 'never a CSI 2 J or 3 J';
+    my @lines = $s.text.lines;
+    my @expected = '[0] > say "hi"', 'hi', '[0] > 1 + 2', '3', '[1] > for 1..2 {',
+      '      say $_ }', '1', '2', '[1] > die "oops"';
+    my $at = @lines.first('[0] > say "hi"', :k);
+    ok $at.defined, 'the first submission';
+    is @lines[$at ..^ $at + @expected].join("\n"), @expected.join("\n"),
+      'then the others, each once';
+    is @lines.grep(* eq '[0] > say "hi"').elems, 1, 'the first is in it once';
+    like @lines[$at + @expected], / 'oops' /, 'the error under its submission';
+    is @lines.tail(7).join("\n"),
+      "[1] > say (1..30).join(\"\\n\")\n1\n2\n3\n4\n5\n… 25 more lines (Alt-k)",
+      'a long output folded, and the live region gone after ^D';
+    nok @lines.first(/ 'exit ' \d+ $ /), 'no status line left';
+}
+
+subtest 'the OSC 133 marks' => {
+    my $s = session 15, 40, 'say 1', 'die "x"';
+    my @d = $s.marks.grep(*.starts-with('D'));
+    is @d.join(' '), 'D;0 D;1', 'one D for each submission, with its status';
+    is $s.marks.grep(* ne 'A' | 'B').join(' '), 'C D;0 C D;1', 'C before each output';
+    ok $s.marks.grep('A').elems >= 2, 'A before the prompts';
+}
+
+subtest 'a commit taller than the screen' => {
+    my $s = session 6, 40, 'say (1..30).join("\n")', 'say "after"';
+    my @lines = $s.text.lines;
+    my $at = @lines.first(/ ^ '[0] > say (1..30)' /, :k);
+    ok $at.defined, 'the submission';
+    is @lines[$at ^.. $at + 6].join("\n"), "1\n2\n3\n4\n5\n… 25 more lines (Alt-k)",
+      'all its rows reach the scrollback';
+    is @lines.tail(2).join("\n"), "[0] > say \"after\"\nafter", 'the next one under it';
+}
+
+subtest '`tem` leaves inline TEM' => {
+    my $s = session 15, 40, 'say 1', 'tem', 'say 2';
+    my @lines = $s.text.lines;
+    my $at = @lines.first('[0] > say 1', :k);
+    ok $at.defined, 'the first submission';
+    is @lines[$at .. $at + 3].join("\n"), "[0] > say 1\n1\n[0] > tem\nirak: TEM off",
+      'then the one that turned TEM off, committed';
+    nok @lines.first(/ 'exit ' \d+ $ /), 'no status line left';
+}

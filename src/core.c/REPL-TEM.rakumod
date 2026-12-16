@@ -356,6 +356,7 @@ class REPL::TEM {
     has Str  $!page;             # an output to show in the pager
     has Str  $!copy;             # an output to copy (OSC 52)
     has Bool $.mouse = True;     # the terminal reports the mouse
+    has Bool $.inline = False;   # inline TEM: no mouse on the normal screen
     has      @!row-index;        # the submission on each screen row, or Nil
 
     # the transcript
@@ -1048,7 +1049,7 @@ class REPL::TEM {
         my $prompt  = !$!editing && $current ?? $current.prompt !! $!prompt;
         my $number  = $prompt ~~ /^ \s* ('[' \d+ ']') / ?? ~$0 !! '';
         my @modes;
-        @modes.push: 'mouse off'    unless $!mouse;
+        @modes.push: 'mouse off'    unless $!mouse || $!inline;
         @modes.push: 'feedback off' unless $!show-feedback;
         my ($state, $bad);
         if !$!editing && $current {
@@ -1139,9 +1140,38 @@ class REPL::TEM {
     # The rows to commit for the finished submission $e: its prompt, red if
     # it failed, and its source in the colors it had as the input; then its
     # body, folded past $.fold unless :full; wrapped at $.cols. No stages or
-    # counts lines, and no selection.
-    method commit-rows($e, Bool :$full --> List:D) {
-        self!lines($e, :commit, :folded(!$full)).map({ self!wrap($_).Slip }).List
+    # counts lines, and no selection. With :osc133, the marks a shell sends:
+    # A before the prompt, B after it, C before the output, D and the exit
+    # status after it.
+    method commit-rows($e, Bool :$full, Bool :$osc133 --> List:D) {
+        my @lines = self!lines($e, :commit, :folded(!$full));
+        my $n     = $e.source.split("\n").elems;
+        my @src   = @lines[^$n].map({ self!wrap($_).Slip });
+        my @body  = @lines[$n .. *].map({ self!wrap($_).Slip });
+        if $osc133 {
+            my sub mark($m) { "\e]133;$m\e\\" }
+            @src[0] = mark('A') ~ self!after-cols(@src[0], self!width($e.prompt), mark('B'));
+            @body ?? (@body[0] = mark('C') ~ @body[0]) !! (@src[*-1] ~= mark('C'));
+            my $d = mark("D;{$e.status // 0}");
+            @body ?? (@body[*-1] ~= $d) !! (@src[*-1] ~= $d);
+        }
+        (|@src, |@body).List
+    }
+
+    # $row with $s put after its first $cols columns, SGR codes taking none;
+    # at its end if it is shorter.
+    method !after-cols(Str:D $row, Int:D $cols, Str:D $s --> Str:D) {
+        my $n = 0;
+        my $i = 0;
+        while $n < $cols && $i < $row.chars {
+            if $row.substr($i) ~~ / ^ \e '[' <[0..9;:]>* 'm' / {
+                $i += $/.chars;
+                next;
+            }
+            $n += tem-width($row.substr($i, 1));
+            $i++;
+        }
+        $row.substr(0, $i) ~ $s ~ $row.substr($i)
     }
 
     # The live region: `rows`, never more than $.rows of them, and `cursor`,

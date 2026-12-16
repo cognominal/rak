@@ -1,7 +1,7 @@
 # Inline TEM
 
-Status: WIP. Step 1 of the [plan](#plan), the model, is done (`REPL::TEM.commit-rows`,
-`.live`); replaces the full-screen [TEM](tem.md) once done.
+Status: WIP. Steps 1 and 2 of the [plan](#plan), the model and the driver, are done:
+`IRAK_TEM=inline` draws inline. Replaces the full-screen [TEM](tem.md) once done.
 
 [TEM](../../GLOSSARY.md#tem) as first built takes the alternate screen and redraws the
 whole [irak transcript](../../GLOSSARY.md#irak-transcript) there. Inline TEM keeps irak

@@ -682,6 +682,12 @@ do {
         has Str $!tem-leave = 'full';   # what TEM leaves in the scrollback
         has $!tem-err;                  # $*ERR and the OSC 133 setting
         has Bool $!tem-osc133;          #   from before TEM
+        # inline TEM (IRAK_TEM=inline, rak-plans/features/inline-tem.md):
+        # the normal screen, a live region under the committed submissions
+        has Bool $!tem-inline = False;
+        has Int  $!tem-commit = 0;      # the first submission not committed
+        has Int  $!tem-at     = 0;      # the cursor's row in the live region
+        has Bool $!tem-fresh  = False;  # a new input: its prompt gets A and B
         # irak: rak's config and state folders were looked at this session.
         has Bool $!irak-dirs-made;
         # irak: the history examples in the line editor's history
@@ -2796,11 +2802,15 @@ do {
             # what TEM stops prints into the scrollback: the submissions
             # from now on, the earlier ones being there already
             $!tem-from = ($!transcript.entries.tail andthen .index + 1) // 0;
+            $!tem-inline = (%*ENV<IRAK_TEM> // '') eq 'inline';
+            $!tem-commit = $!tem-from;
+            $!tem-at     = 0;
             my %config := self!irak-config;
             $!tem-leave = %config<leave> // 'full';
             RAK-COUNT-PIPES(%config<count-pipes> // False);
             $!tem-lock.protect: {
                 $!tem = REPL::TEM.new(
+                  :inline($!tem-inline),
                   |(:fold($_) with %config<fold>),
                   # NO_COLOR wins over the config file
                   :color(!%*ENV<NO_COLOR> && (%config<color> // True)),
@@ -2826,8 +2836,10 @@ do {
                 }
             }
             self!tem-resize;
-            $!osc133-out.print: "\e[?1049h";
-            $!osc133-out.flush;
+            unless $!tem-inline {
+                $!osc133-out.print: "\e[?1049h";
+                $!osc133-out.flush;
+            }
             # external commands run on a pty, into the transcript
             RAK-TERMINAL-RUNNER(-> @argv, :$in, :$err, Mu :$text, :$counter {
                 self!tem-run(@argv, :$in, :$err, :$text, :$counter)
@@ -2905,6 +2917,7 @@ do {
 
         # Draw the whole frame; synchronized output keeps it from flickering.
         method !tem-draw(--> Nil) {
+            if $!tem-inline { self!tem-draw-inline; return }
             $!tem-lock.protect: {
                 with $!tem -> $tem {
                     return if $!tem-full;
@@ -2920,6 +2933,74 @@ do {
                     $!osc133-out.print: $out;
                     $!osc133-out.flush;
                 }
+            }
+        }
+
+        # Inline TEM: commit the submissions that ended, then redraw the live
+        # region under them. irak does not know the screen row the region is
+        # on: from the cursor's row in it, it moves up to its first row and
+        # erases down, then writes, letting the terminal scroll. Each row
+        # starts at column 0, so a full row's pending wrap erases nothing.
+        # With :final there is no live region, and the cursor ends at the
+        # start of the row under the commits.
+        method !tem-draw-inline(Bool :$final --> Nil) {
+            $!tem-lock.protect: {
+                with $!tem -> $tem {
+                    return if $!tem-full;
+                    my ($commit, $live) = $!transcript.protect: {
+                        my @rows;
+                        for $!transcript.entries.grep(*.index >= $!tem-commit) -> $e {
+                            last unless $e.finished;
+                            @rows.append: $tem.commit-rows($e, :osc133($!tem-osc133));
+                            $!tem-commit = $e.index + 1;
+                        }
+                        (@rows.List, $final ?? Nil !! $tem.live)
+                    };
+                    my @rows  = |$commit;
+                    my $first = @rows.elems;
+                    with $live {
+                        my @live = .<rows>.list;
+                        # the live prompt is marked once, as the input starts
+                        if $!tem-fresh && $!tem-osc133 && $live<cursor>.defined && @live
+                          && @live[0].starts-with($!tem-prompt) {
+                            @live[0] = osc133('A') ~ $!tem-prompt ~ osc133('B')
+                              ~ @live[0].substr($!tem-prompt.chars);
+                            $!tem-fresh = False;
+                        }
+                        @rows.append: @live;
+                    }
+                    my $out = "\e[?2026h\e[?25l\r" ~ ("\e[{$!tem-at}A" if $!tem-at) ~ "\e[0m\e[J"
+                      ~ @rows.map({ "$_\e[0m" }).join("\r\n");
+                    if $live && @rows > $first {
+                        my $end = @rows.end;
+                        with $live<cursor> -> ($r, $c) {
+                            my $up = $end - ($first + $r);
+                            $out ~= "\r" ~ ("\e[{$up}A" if $up > 0) ~ ("\e[{$c}C" if $c) ~ "\e[?25h";
+                            $!tem-at = $r;
+                        }
+                        else {
+                            $!tem-at = $end - $first;
+                        }
+                    }
+                    else {
+                        $out ~= "\r\n" if @rows;
+                        $out ~= "\e[?25h";
+                        $!tem-at = 0;
+                    }
+                    $!osc133-out.print: $out ~ "\e[?2026l";
+                    $!osc133-out.flush;
+                }
+            }
+        }
+
+        # Inline TEM: erase the live region, the cursor left at the start of
+        # its first row, where the next draw starts.
+        method !tem-erase-inline(--> Nil) {
+            $!tem-lock.protect: {
+                $!osc133-out.print: "\e[?2026l\e[0m\r" ~ ("\e[{$!tem-at}A" if $!tem-at)
+                  ~ "\e[J\e[?25h";
+                $!osc133-out.flush;
+                $!tem-at = 0;
             }
         }
 
@@ -2941,6 +3022,7 @@ do {
             my $in := $!tem-in;
             $!tem-lock.protect: {
                 $!tem.begin(:prompt($!tem-prompt), :$pending);
+                $!tem-fresh = !$pending.defined;
             }
             $in.enter-raw-mode;
             # the mouse only while editing: during a submission, its reports
@@ -3012,8 +3094,13 @@ do {
             my $editing = $!tem.editing;
             $!tem-lock.protect: {
                 self!tem-mouse(False);
-                $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
-                $!osc133-out.flush;
+                if $!tem-inline {
+                    self!tem-erase-inline;
+                }
+                else {
+                    $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
+                    $!osc133-out.flush;
+                }
             }
             $!tem-in.leave-raw-mode(:!nl) if $editing;
             self!tem-echo(True);
@@ -3021,8 +3108,10 @@ do {
             # back, after fg
             self!tem-echo(False);
             $!tem-in.enter-raw-mode if $editing;
-            $!osc133-out.print: "\e[?1049h";
-            $!osc133-out.flush;
+            unless $!tem-inline {
+                $!osc133-out.print: "\e[?1049h";
+                $!osc133-out.flush;
+            }
             self!tem-mouse($!tem.mouse) if $editing;
             self!tem-resize;
             self!tem-draw;
@@ -3031,7 +3120,9 @@ do {
         # Mouse reporting on or off: clicks and the wheel (1000), in SGR
         # encoding (1006). Off, the terminal selects text itself.
         has Bool $!tem-mouse-on = False;
-        method !tem-mouse(Bool:D $on --> Nil) {
+        method !tem-mouse(Bool:D $want --> Nil) {
+            # inline TEM leaves the mouse to the terminal on the normal screen
+            my $on = $want && !$!tem-inline;
             return if $on == $!tem-mouse-on;
             $!tem-mouse-on = $on;
             $!osc133-out.print: $on ?? "\e[?1000h\e[?1006h" !! "\e[?1006l\e[?1000l";
@@ -3119,10 +3210,15 @@ do {
             my $mouse = $!tem-mouse-on;
             self!tem-mouse(False);
             $in.leave-raw-mode(:!nl);
-            $!osc133-out.print: "\e[?1049l";
-            $!osc133-out.flush;
+            if $!tem-inline {
+                self!tem-erase-inline;
+            }
+            else {
+                $!osc133-out.print: "\e[?1049l";
+                $!osc133-out.flush;
+            }
             LEAVE {
-                $!osc133-out.print: "\e[?1049h";
+                $!osc133-out.print: "\e[?1049h" unless $!tem-inline;
                 $in.enter-raw-mode;
                 self!tem-mouse($mouse);
             }
@@ -3230,8 +3326,9 @@ do {
                 # full-screen program may have left on turned off
                 $!tem-lock.protect: { $!tem-full = False };
                 out("\e[2m(full screen)\e[0m\n");
-                $!osc133-out.print: "\e[?1049h\e[?1000l\e[?1002l\e[?1003l\e[?1006l"
-                  ~ "\e[?1l\e>\e[?25h\e[0m\e[2J";
+                $!osc133-out.print: ($!tem-inline ?? '' !! "\e[?1049h")
+                  ~ "\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1l\e>\e[?25h\e[0m"
+                  ~ ($!tem-inline ?? '' !! "\e[2J");
                 $!osc133-out.flush;
                 self!tem-draw;
             }
@@ -3255,17 +3352,22 @@ do {
 
         # Leave TEM: the terminal's scrollback comes back, and the session
         # is printed into it.
+        # Inline TEM commits what ended and erases the live region: nothing
+        # else is left to print.
         method !tem-stop(--> Nil) {
             $!tem-lock.protect: {
                 with $!tem -> $tem {
+                    self!tem-draw-inline(:final) if $!tem-inline;
                     $!tem = Nil;
                     RAK-TERMINAL-RUNNER(Nil);
                     self!tem-mouse(False);
                     self!tem-echo(True);
-                    $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
-                    $!osc133-out.print: $!transcript.protect: {
-                        $tem.plain(:from($!tem-from), :leave($!tem-leave))
-                    };
+                    unless $!tem-inline {
+                        $!osc133-out.print: "\e[?2026l\e[0m\e[?25h\e[?1049l";
+                        $!osc133-out.print: $!transcript.protect: {
+                            $tem.plain(:from($!tem-from), :leave($!tem-leave))
+                        };
+                    }
                     $!osc133-out.flush;
                     $*OUT.out = $!osc133-out
                       if nqp::istype($*OUT, REPL::Transcript::Tee);
