@@ -799,10 +799,13 @@ class REPL::TEM {
     }
 
     # The lines of a submission, before they are wrapped to the width.
-    method !lines($e, Bool :$plain, Bool :$folded --> List) {
+    # :commit lays them out to be committed (inline TEM): in color but not
+    # selected, folded if :folded, whatever was expanded, and the fold
+    # names the key of the transcript browser.
+    method !lines($e, Bool :$plain, Bool :$folded, Bool :$commit --> List) {
         my $p    = $e.prompt;
         my $mark = $p.trim-trailing;
-        my $sel  = !$plain && $!selected.defined && $e.index == $!selected;
+        my $sel  = !$plain && !$commit && $!selected.defined && $e.index == $!selected;
         my $sgr  = ($e.failed ?? "\e[31m" !! '') ~ ($sel ?? "\e[7m" !! '');
         my @src  = $e.source.split("\n");
         unless $plain {
@@ -817,11 +820,13 @@ class REPL::TEM {
         my @lines = ($sgr ?? "$sgr$mark\e[0m" ~ $p.substr($mark.chars) !! $p) ~ @src[0];
         @lines.push: (' ' x $p.chars) ~ $_ for @src[1..*];
         my @body = self!body($e);
-        if (!$plain || $folded) && self!foldable($e) && !%!expanded{$e.index} {
+        my $fold = $commit ?? $folded !! (!$plain || $folded) && !%!expanded{$e.index};
+        if $fold && self!foldable($e) {
             my $show = $!fold-show min $!fold;
             my $more = @body - $show;
+            my $key  = $commit && %!keys<input><transcript> ?? %!keys<input><transcript>.list.head !! Nil;
             @lines.append: @body[^$show];
-            @lines.push: "\e[2m… $more more line{'s' if $more != 1}\e[0m";
+            @lines.push: "\e[2m… $more more line{'s' if $more != 1}{" ($key)" if $key}\e[0m";
         }
         else {
             @lines.append: @body;
@@ -1083,6 +1088,111 @@ class REPL::TEM {
         "\e[2m$lc$gap$rc\e[0m"
     }
 
+    # The input's rows, from its prompt, in the colors of its classes, and
+    # the cursor's row and column among them.
+    method !input-rows(--> List:D) {
+        my @rows;
+        my $cursor;
+        my $indent = self!width($!prompt);
+        my @spans  = $!color && &!feedback && %!sgr ?? (self!feedback<spans> // ()).list !! ();
+        my $start  = 0;
+        for @!buf.kv -> $i, $line {
+            my $lead = $i ?? ' ' x $indent !! $!prompt;
+            if $i == $!row {
+                # where the text before the cursor ends, wrapped; at the
+                # end of a full row, or before a wide character that does
+                # not fit, the cursor starts the next row
+                my @pre  = self!wrap($lead ~ $line.substr(0, $!col));
+                my $at   = self!width(@pre.tail);
+                my $next = $line.substr($!col, 1);
+                $cursor = $at + ($next ?? tem-width($next) !! 1) > ($!cols max 1) && $at
+                  ?? (@rows.elems + @pre.elems, 0)
+                  !! (@rows.elems + @pre.elems - 1, $at);
+            }
+            @rows.append: self!wrap($lead ~ (@spans ?? self!paint-input($line, $start, @spans) !! $line));
+            @rows.push: '' if $i == $!row && $cursor[0] >= @rows.elems;
+            $start += $line.chars + 1;
+        }
+        (@rows.List, $cursor)
+    }
+
+    # A running submission's source rows, from @lines, its lines as !lines
+    # gives them: under each, the stages line and the counts line of
+    # @stages, if any.
+    method !source-rows($e, @lines, @stages, %counts --> List:D) {
+        my @rows;
+        my $indent = self!width($e.prompt);
+        my $start  = 0;
+        for $e.source.split("\n").kv -> $i, $src {
+            @rows.append: self!wrap(@lines[$i]);
+            my @fields = @stages ?? self!stage-fields($src, $start, $indent, @stages) !! ();
+            @rows.append: self!stages-row(@fields), self!counts-row(@fields, %counts) if @fields;
+            $start += $src.chars + 1;
+        }
+        @rows.List
+    }
+
+    # Inline TEM (rak-plans/features/inline-tem.md) draws two parts: the
+    # rows it commits once a submission has ended, and the live region
+    # under them, which it redraws.
+
+    # The rows to commit for the finished submission $e: its prompt, red if
+    # it failed, and its source in the colors it had as the input; then its
+    # body, folded past $.fold unless :full; wrapped at $.cols. No stages or
+    # counts lines, and no selection.
+    method commit-rows($e, Bool :$full --> List:D) {
+        self!lines($e, :commit, :folded(!$full)).map({ self!wrap($_).Slip }).List
+    }
+
+    # The live region: `rows`, never more than $.rows of them, and `cursor`,
+    # the cursor's row and column in them, or Nil when nothing is edited.
+    # While editing: the input, then the stages line and the expr line. While
+    # a submission runs: the submission, the stages and counts lines under
+    # its lines, then the last rows of its output, as many as fit. The status
+    # line ends it. Too tall, it is cut: the output tail goes first, then the
+    # feedback lines, then the input keeps the rows around the cursor (a
+    # running submission its first rows). The status line always stays.
+    method live(--> Map:D) {
+        my %status  = &!status ?? ((try &!status()) // Map.new) !! Map.new;
+        my $current = $!transcript.current;
+        my $status  = &!status && $!rows > 1;
+        my $h       = ($!rows - ($status ?? 1 !! 0)) max 1;
+        my @full;       # with the feedback lines
+        my @bare;       # without them
+        my @tail;       # the output, for its last rows
+        my $cursor;
+        if $!editing {
+            my ($input, $at) = self!input-rows;
+            $cursor = $at;
+            @bare   = @$input;
+            @full   = |@bare, |(self!feedback-rows(self!width($!prompt))
+              if &!feedback && $!show-feedback && $!rows >= 12 && $!focus eq 'input');
+        }
+        elsif $current {
+            my @stages = $!show-feedback && $!rows >= 12 ?? (%status<stages> // ()).list !! ();
+            @stages = () unless @stages > 1;
+            my @lines = self!lines($current, :commit);
+            my $n     = $current.source.split("\n").elems;
+            @full = self!source-rows($current, @lines[^$n], @stages, %status<counts> // Map.new);
+            @bare = self!source-rows($current, @lines[^$n], (), Map.new);
+            @tail = @lines[$n .. *].map({ self!wrap($_).Slip });
+        }
+        my @rows;
+        if @full <= $h {
+            @rows = |@full, |@tail.tail($h - @full);
+        }
+        elsif @bare <= $h {
+            @rows = @bare;
+        }
+        else {
+            my $top = $cursor ?? (($cursor[0] - $h + 1) max 0) min (@bare - $h) !! 0;
+            @rows   = @bare[$top ..^ $top + $h];
+            $cursor = ($cursor[0] - $top, $cursor[1]) if $cursor;
+        }
+        @rows.push: self!status-row(%status) if $status;
+        Map.new: (rows => @rows.List, cursor => $cursor)
+    }
+
     # The screen: `rows`, $.rows of them, and `cursor`, the cursor's row
     # and column, or Nil when it is off the screen or nothing is edited.
     method frame(--> Map:D) {
@@ -1099,18 +1209,9 @@ class REPL::TEM {
               if $!selected.defined && $e.index == $!selected;
             my @lines = self!lines($e);
             if @stages && $current && $e === $current {
-                # the running submission: under each line of its source,
-                # the stages line and the counts line
-                my $indent = self!width($e.prompt);
-                my $start  = 0;
-                for $e.source.split("\n").kv -> $i, $src {
-                    @rows.append: self!wrap(@lines[$i]);
-                    my @fields = self!stage-fields($src, $start, $indent, @stages);
-                    @rows.append: self!stages-row(@fields),
-                      self!counts-row(@fields, %status<counts> // Map.new) if @fields;
-                    $start += $src.chars + 1;
-                }
-                @rows.append: self!wrap($_) for @lines[$e.source.split("\n").elems .. *];
+                my $n = $e.source.split("\n").elems;
+                @rows.append: self!source-rows($e, @lines[^$n], @stages, %status<counts> // Map.new);
+                @rows.append: self!wrap($_) for @lines[$n .. *];
             }
             else {
                 @rows.append: self!wrap($_) for @lines;
@@ -1120,26 +1221,9 @@ class REPL::TEM {
         my $cursor;
         if $!editing {
             my $indent = self!width($!prompt);
-            # the input in the colors of its classes
-            my @spans  = $!color && &!feedback && %!sgr ?? (self!feedback<spans> // ()).list !! ();
-            my $start  = 0;
-            for @!buf.kv -> $i, $line {
-                my $lead = $i ?? ' ' x $indent !! $!prompt;
-                if $i == $!row {
-                    # where the text before the cursor ends, wrapped; at the
-                    # end of a full row, or before a wide character that does
-                    # not fit, the cursor starts the next row
-                    my @pre  = self!wrap($lead ~ $line.substr(0, $!col));
-                    my $at   = self!width(@pre.tail);
-                    my $next = $line.substr($!col, 1);
-                    $cursor = $at + ($next ?? tem-width($next) !! 1) > ($!cols max 1) && $at
-                      ?? (@rows.elems + @pre.elems, 0)
-                      !! (@rows.elems + @pre.elems - 1, $at);
-                }
-                @rows.append: self!wrap($lead ~ (@spans ?? self!paint-input($line, $start, @spans) !! $line));
-                @rows.push: '' if $i == $!row && $cursor[0] >= @rows.elems;
-                $start += $line.chars + 1;
-            }
+            my ($input, $at) = self!input-rows;
+            $cursor = ($at[0] + @rows.elems, $at[1]);
+            @rows.append: @$input;
             @rows.append: self!feedback-rows($indent)
               if &!feedback && $!show-feedback && $!rows >= 12 && $!focus eq 'input';
         }

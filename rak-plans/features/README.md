@@ -38,7 +38,7 @@ and its status line says which.
 | [Redirection](redirection.md) | Operators, targets, values and stacking. | WIP, NEEDSPEC |
 | [The new sigils](sigils.md) | `~` and `#`: native `str` and `int`, no boxing. | WIP, NEEDSPEC |
 | [Spacing](spacing.md) | Spacing tells operators from redirections. | WIP |
-| [Inline TEM](inline-tem.md) | TEM on the normal screen: a live region, submissions committed once. | TBD |
+| [Inline TEM](inline-tem.md) | TEM on the normal screen: a live region, submissions committed once. | WIP |
 | [TEM](tem.md) | irak draws its transcript full screen, so past submissions can change. | TBD, NEEDSPEC |
 | [The startup file](startup-file.md) | `init.rak`, and rak's XDG config and state folders. | WIP |
 | [Syntaxes](syntaxes.md) | Plain and shell syntax, and how a statement is read. | WIP, NEEDSPEC |
