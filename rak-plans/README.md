@@ -57,6 +57,8 @@ The per-feature status and one-line definitions are in
 - [AUR](build/AUR.md): the `rak-git` package, its bundled line editor, building offline.
 - [Cutting a release](build/release.md): `RAK_VERSION`, the `v*` tags, the release
   tarball (`tools/build/rak-dist.sh`), building from it, the `rak` package.
+- [How the irak tests drive a terminal](build/pty-tests.md): `script`, `sleep` and
+  `timeout`, reading the output, what a test looks like in btop.
 
 ## Archive
 
