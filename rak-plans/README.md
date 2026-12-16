@@ -43,6 +43,8 @@ The per-feature status and one-line definitions are in
 - [Pipelines](features/pipelines.md): Unix and jq-style pipes, mixed; `$?` and `@?`.
 - [The formatter](features/formatter.md): a lone `.` shows its input as JSON.
 - [Paging](features/paging.md): irak shows long output in a pager, then a summary.
+- [TEM](features/tem.md): irak's terminal editor mode, and
+  [inline TEM](features/inline-tem.md), which keeps it on the normal screen.
 
 ## Demos
 

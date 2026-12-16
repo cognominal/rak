@@ -14,6 +14,7 @@ Raku must not.
 [command](#command) ·
 [command catalog](#command-catalog) ·
 [command palette](#command-palette) ·
+[committed submission](#committed-submission) ·
 [counts line](#counts-line) ·
 [cursor path](#cursor-path) ·
 [dotty subscript](#dotty-subscript) ·
@@ -37,6 +38,7 @@ Raku must not.
 [irak submission](#irak-submission) ·
 [irak topic](#irak-topic) ·
 [irak transcript](#irak-transcript) ·
+[live region](#live-region) ·
 [load](#load) ·
 [naked string](#naked-string) ·
 [new sigils](#new-sigils) ·
@@ -66,6 +68,7 @@ Raku must not.
 [topic-keeping submission](#topic-keeping-submission) ·
 [topic-setting submission](#topic-setting-submission) ·
 [topical command](#topical-command) ·
+[transcript browser](#transcript-browser) ·
 [unhuff](#unhuff) ·
 [unit literal](#unit-literal) ·
 [URL target](#url-target) ·
@@ -174,10 +177,31 @@ submission only when run.
 _Avoid_: example submission, seeded entry, demo line.
 
 <a id="tem"></a>**TEM**:
-Terminal editor mode: the irak prompt drawing its irak transcript full screen, so a past
-submission's prompt and output can still change after they were shown. Without TEM,
-irak writes to the terminal and what it wrote stays as it is.
+Terminal editor mode: the irak prompt keeping its irak transcript and drawing it on the
+terminal's normal screen, inline: it redraws its live region, commits each submission
+once it ends, and shows the whole transcript in the transcript browser. Without TEM,
+irak reads lines with Terminal::LineEditor and writes to the terminal directly. TEM
+first drew the transcript full screen, on the alternate screen
+([ADR 0014](docs/adr/0014-tem-draws-inline-on-the-normal-screen.md)).
 _Avoid_: full-screen mode, TUI mode.
+
+<a id="live-region"></a>**live region**:
+In TEM, the rows irak redraws, under the last committed submission: the input or the
+running submission, its stages line, its expr or counts line, a running submission's
+output tail, and the status line. Everything above it is frozen.
+_Avoid_: prompt area, footer, viewport.
+
+<a id="committed-submission"></a>**committed submission**:
+In TEM, an irak submission that has ended and that irak has written once, above the
+live region, with its prompt red if it failed and its output folded if long. irak never
+changes it again; it scrolls into the terminal's scrollback as any output does.
+_Avoid_: printed submission, flushed submission.
+
+<a id="transcript-browser"></a>**transcript browser**:
+TEM's view of the whole irak transcript on the alternate screen, opened with `Alt-k`:
+submissions are selected, folded outputs expanded, copied, paged or pulled back into the
+input. Closing it gives back the normal screen unchanged.
+_Avoid_: history view, scrollback mode.
 
 <a id="command-palette"></a>**command palette**:
 TEM's searchable menu of irak's own actions, such as adding the history examples or
@@ -225,13 +249,13 @@ field of the stages line, how many lines or values the stage has output so far.
 _Avoid_: progress line.
 
 <a id="status-line"></a>**status line**:
-In TEM, the bottom line of the screen, which shows the irak session's state, never
+In TEM, the last line of the live region, which shows the irak session's state, never
 anything about the submission being edited.
 
 <a id="folded-output"></a>**folded output**:
-In TEM, an output longer than the fold limit, shown as its first lines and a count of
-the rest until it is expanded in place. Leaving TEM gives the scrollback the outputs
-whole or folded, as the user chose.
+In TEM, an output longer than the fold limit, committed as its first lines and a count
+of the rest, unless the user chose to commit outputs whole. The transcript browser
+expands it in place.
 _Avoid_: collapsed output, truncated output.
 
 <a id="interrupted-submission"></a>**interrupted submission**:
@@ -270,9 +294,9 @@ _Avoid_: forced submission, override.
 irak showing an irak submission's output in a pager when it is longer than 5 lines or the
 terminal, whichever is shorter. When the pager quits, a two-line summary stays at the
 prompt: the output's format and size, then the start of its first line. Errors and the
-output of external commands are never paged. In TEM, a long output is folded in the
-irak transcript instead: its summary shows, and it expands in place or opens in the pager
-on demand.
+output of external commands are never paged. In TEM, a long output is committed
+folded instead: its summary shows, and the transcript browser expands it or opens it in
+the pager on demand.
 _Avoid_: scrolling, more.
 
 <a id="naked-string"></a>**naked string**:

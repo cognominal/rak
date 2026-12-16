@@ -109,7 +109,8 @@ spelling: how the expression under the cursor reads without rak's short forms. T
 ## status line
 
 It shows session state only, never anything about the token under the cursor: that is
-the expr line's job. It takes the bottom row of the TEM screen and is never hidden, not
+the expr line's job. It takes the bottom row of the TEM screen (in [inline TEM](inline-tem.md#the-live-region),
+the live region's last row) and is never hidden, not
 by `Alt-f` and not on a short screen.
 
 ```

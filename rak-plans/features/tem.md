@@ -1,6 +1,9 @@
 # TEM
 
-Status: TBD, NEEDSPEC.
+Status: TBD, NEEDSPEC. Full-screen TEM, built opt-in on the `irak-tem` branch, is being
+replaced by [inline TEM](inline-tem.md), which draws on the normal screen
+([ADR 0014](../../docs/adr/0014-tem-draws-inline-on-the-normal-screen.md)). The
+decisions marked *superseded* below are replaced there; the others still hold.
 
 In [TEM](../../GLOSSARY.md#tem) (terminal editor mode), the irak prompt draws its
 [irak transcript](../../GLOSSARY.md#irak-transcript) full screen. A past submission can
@@ -10,7 +13,7 @@ then still change after it was shown: its prompt turns red when it failed, and a
 
 ## Decisions
 
-- **Alternate screen.** TEM takes the alternate screen and redraws it from the
+- **Alternate screen.** *Superseded by [inline TEM](inline-tem.md#screen).* TEM takes the alternate screen and redraws it from the
   transcript, so any past submission can change however far back it is. Redrawing only
   the visible rows of the normal screen would freeze whatever has scrolled off. TEM
   provides its own scrolling and search, since the terminal's scrollback no longer sees
@@ -25,7 +28,7 @@ then still change after it was shown: its prompt turns red when it failed, and a
   can read a pane. A transcript irak owns works on every terminal. It also knows where
   each submission starts and ends and whether it failed, which the screen's text does
   not.
-- **Leaving TEM.** Leaving the alternate screen brings back the terminal's scrollback
+- **Leaving TEM.** *Superseded by [inline TEM](inline-tem.md#signals-and-leaving).* Leaving the alternate screen brings back the terminal's scrollback
   untouched. TEM then prints a plain copy of the transcript there, so the session stays
   in the scrollback.
 - **Typed-ahead input survives the switch.** When irak turns `ICANON` off, Linux makes
@@ -58,7 +61,8 @@ then still change after it was shown: its prompt turns red when it failed, and a
 - **Folding replaces the pager.** A long output shows folded, as its summary, and a key
   or a click expands it in place. Another key opens it in `RAK_PAGER`. TEM never opens
   the pager on its own.
-- **What TEM shows and what it hands back are two settings.** `fold` is the length past
+- **What TEM shows and what it hands back are two settings.** *Superseded: `leave` goes,
+  `commit` replaces it ([inline TEM](inline-tem.md#settings)).* `fold` is the length past
   which an output folds (12; 0 never folds). `leave` is what the scrollback gets when
   TEM stops: `full` outputs (the default), `folded` as shown, or `none`.
 - **`^C` interrupts the whole submission.** While a submission runs, TEM keeps the
@@ -110,16 +114,18 @@ then still change after it was shown: its prompt turns red when it failed, and a
   editor: it keeps irak's keymap, history, atuin and completion, and a multi-line
   submission is edited as such rather than through continuation prompts. fzf and atuin
   run through the same hand-over as full-screen programs.
-- **Mouse.** Keys move between submissions and fold or expand them. The mouse is on by
+- **Mouse.** *Superseded: the mouse is on only in the
+  [transcript browser](inline-tem.md#mouse).* Keys move between submissions and fold or expand them. The mouse is on by
   default (SGR reporting, `?1006`) and a key toggles it. Since mouse reporting takes the
   terminal's own selection, irak copies through OSC 52.
-- **Opt-in first.** Terminal::LineEditor stays as the line editor outside TEM, and as the
+- **Opt-in first.** *Superseded: TEM becomes the default,
+  `IRAK_TEM=0` opts out ([inline TEM](inline-tem.md#turning-it-on)).* Terminal::LineEditor stays as the line editor outside TEM, and as the
   fallback where TEM can't run (a dumb terminal). TEM starts opt-in and becomes the
   default once it is stable.
 - **Session only.** The transcript lasts for the session. Saving and reopening
   transcripts belongs to the notebook.
 
-- **Turning it on.** `IRAK_TEM=1`, which the startup file can also set, starts irak in
+- **Turning it on.** *Superseded, as above.* `IRAK_TEM=1`, which the startup file can also set, starts irak in
   TEM. The `tem` builtin turns TEM on or off mid-session; the transcript, recorded from
   the first submission, gives TEM everything before it.
 
