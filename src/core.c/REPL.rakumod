@@ -685,6 +685,8 @@ do {
         # inline TEM (IRAK_TEM=inline, rak-plans/features/inline-tem.md):
         # the normal screen, a live region under the committed submissions
         has Bool $!tem-inline = False;
+        # inline TEM: the transcript browser, on the alternate screen
+        has Bool $!tem-browse = False;
         has Int  $!tem-commit = 0;      # the first submission not committed
         has Int  $!tem-at     = 0;      # the cursor's row in the live region
         has Bool $!tem-fresh  = False;  # a new input: its prompt gets A and B
@@ -2926,7 +2928,7 @@ do {
 
         # Draw the whole frame; synchronized output keeps it from flickering.
         method !tem-draw(--> Nil) {
-            if $!tem-inline { self!tem-draw-inline; return }
+            if $!tem-inline && !$!tem-browse { self!tem-draw-inline; return }
             $!tem-lock.protect: {
                 with $!tem -> $tem {
                     return if $!tem-full;
@@ -3024,6 +3026,24 @@ do {
             }
         }
 
+        # Inline TEM: the transcript browser opens as the focus goes to the
+        # transcript (Alt-k, PageUp) and closes as it comes back to the input
+        # (Escape, q, i). It is the full-screen renderer on the alternate
+        # screen, the mouse on; the normal screen waits under it, the live
+        # region and the cursor in it as they were, and is drawn again on
+        # the way out.
+        method !tem-browser(--> Nil) {
+            return unless $!tem-inline;
+            my $want = $!tem.focus eq 'transcript';
+            return if $want == $!tem-browse;
+            $!tem-lock.protect: {
+                $!tem-browse = $want;
+                $!osc133-out.print: $want ?? "\e[?1049h\e[2J" !! "\e[?2026l\e[0m\e[?1049l";
+                $!osc133-out.flush;
+            }
+            self!tem-mouse($!tem.mouse);
+        }
+
         # Inline TEM: erase the live region, the cursor left at the start of
         # its first row, where the next draw starts.
         method !tem-erase-inline(--> Nil) {
@@ -3080,6 +3100,7 @@ do {
                             }
                         }
                     }
+                    self!tem-browser;
                     self!tem-draw;
                     next;
                 }
@@ -3087,6 +3108,7 @@ do {
                   // ($event ~~ Str ?? $event !! Str);
                 with $key {
                     my $r = $!tem-lock.protect: { $!tem.key($key) };
+                    self!tem-browser;
                     with $!tem.take-page -> $text {
                         self!tem-page($text);
                     }
@@ -3123,6 +3145,11 @@ do {
         # from the terminal, or from rak-pty.
         method !tem-suspend(--> Nil) {
             my $editing = $!tem.editing;
+            # out of the transcript browser first: ^Z leaves the shell's screen
+            if $!tem-browse {
+                $!tem.focus-input;
+                self!tem-browser;
+            }
             $!tem-lock.protect: {
                 self!tem-mouse(False);
                 if $!tem-inline {
@@ -3152,8 +3179,9 @@ do {
         # encoding (1006). Off, the terminal selects text itself.
         has Bool $!tem-mouse-on = False;
         method !tem-mouse(Bool:D $want --> Nil) {
-            # inline TEM leaves the mouse to the terminal on the normal screen
-            my $on = $want && !$!tem-inline;
+            # inline TEM leaves the mouse to the terminal on the normal
+            # screen: it is on in the transcript browser only
+            my $on = $want && (!$!tem-inline || $!tem-browse);
             return if $on == $!tem-mouse-on;
             $!tem-mouse-on = $on;
             $!osc133-out.print: $on ?? "\e[?1000h\e[?1006h" !! "\e[?1006l\e[?1000l";
@@ -3250,7 +3278,14 @@ do {
             self!tem-mouse(False);
             $in.leave-raw-mode(:!nl);
             my $under = False;
-            if $!tem-inline && $picker {
+            my $full = !$!tem-inline || $!tem-browse;
+            if $!tem-browse {
+                # from the browser, fzf and atuin take the alternate screen
+                $!picker-rows = 0 if $picker;
+                $!osc133-out.print: "\e[?1049l";
+                $!osc133-out.flush;
+            }
+            elsif $!tem-inline && $picker {
                 if $!tem.rows >= 15 {
                     $!picker-rows = ($!tem.rows * 0.4).ceiling max 10;
                     $under = True;
@@ -3271,7 +3306,7 @@ do {
                 # what the picker left under the input
                 $!osc133-out.print: "\r\e[J" if $under;
                 $!picker-rows = Int;
-                $!osc133-out.print: "\e[?1049h" unless $!tem-inline;
+                $!osc133-out.print: "\e[?1049h" if $full;
                 $!osc133-out.flush;
                 $in.enter-raw-mode;
                 self!tem-mouse($mouse);

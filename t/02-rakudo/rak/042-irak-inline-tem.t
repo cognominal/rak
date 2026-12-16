@@ -4,7 +4,7 @@ use Test;
 # gives the rows to commit for a finished submission, and the live region
 # for a screen size, cut to fit. The tests compare them as text.
 
-plan 8;
+plan 9;
 
 sub transcript() {
     my $t = REPL::Transcript.new;
@@ -215,4 +215,40 @@ subtest 'the OSC 133 marks, and the rows in two parts' => {
     is marks($tem.commit-rows($t[0], :osc133, :part<body>)), "<C>hi<D;0>",
       'then the body';
     is marks($tem.commit-rows($t[2], :part<body>)).lines.elems, 6, 'folded too';
+}
+
+subtest 'the transcript browser: its keys and `/` search' => {
+    my $tem = REPL::TEM.new(:transcript(transcript), :status({ %status.Map }), :!color,
+      :inline, :rows(15), :cols(30));
+    my sub status() { plain($tem.frame<rows>).tail }
+    $tem.begin(:prompt('[3] > '));
+    keys $tem, 'PageUp';
+    is $tem.focus, 'transcript', 'PageUp from the input opens the browser';
+    is $tem.selected, 2, 'on the last submission';
+    keys $tem, 'q';
+    is $tem.focus, 'input', 'q leaves it';
+    keys $tem, 'PageDown';
+    is $tem.focus, 'input', 'PageDown from the input does not open it';
+
+    keys $tem, 'Alt-k', '/', |'HI'.comb;
+    is status(), '/HI', 'the search typed shows on the status line';
+    keys $tem, 'Ctrl-M';
+    is $tem.selected, 0, 'Enter finds it upward, case aside, in the source or output';
+    keys $tem, 'N';
+    is $tem.selected, 0, 'N finds nothing below that has it';
+    is status(), 'no match: HI', 'and says so';
+    keys $tem, 'j', 'j';
+    isnt status(), 'no match: HI', 'until the next key';
+    keys $tem, '/', |'died'.comb, 'Ctrl-M';
+    is $tem.selected, 1, 'an error is searched too';
+    keys $tem, '/', |'line 3'.comb, 'Ctrl-M';
+    is $tem.selected, 1, 'nothing above has it';
+    keys $tem, 'N';
+    is $tem.selected, 2, 'N finds it below, in a folded output';
+    keys $tem, '/', 'x', 'Escape';
+    is $tem.selected, 2, 'Escape gives a search up';
+    is $tem.focus, 'transcript', 'and stays in the browser';
+    keys $tem, 'k', 'i';
+    is $tem.focus, 'input', 'i leaves it';
+    is $tem.buffer, 'die', 'with the selected source in the input';
 }

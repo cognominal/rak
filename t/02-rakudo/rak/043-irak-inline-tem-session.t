@@ -8,7 +8,7 @@ use Test;
 
 my $root = $*PROGRAM.absolute.IO.parent(4);
 plan :skip-all('rak-pty is not built') unless $root.add('rak-pty').x;
-plan 6;
+plan 7;
 
 # A terminal of $rows by $cols: what inline TEM writes on the normal screen
 # (CR, LF, CSI A to D, G, K and J, SGR, synchronized output), with a
@@ -27,6 +27,7 @@ class Screen {
     has Int $!c = 0;
     has Bool $!wrap = False;    # a row was filled: the next character wraps
     has Bool $!alt  = False;
+    has Str  $.alt-text = '';   # what was written on the alternate screen
     has      @!saved;           # the cursor, saved as the alternate screen starts
 
     submethod TWEAK() { @!screen = (^$!rows).map({ self!blank }) }
@@ -72,7 +73,8 @@ class Screen {
             elsif $t.starts-with("\e]133;") {
                 @!marks.push: $t.substr(6).subst(/ [ \x07 | \e '\\' ] $ /, '');
             }
-            elsif $!alt || $t.starts-with("\e") { }
+            elsif $!alt { $!alt-text ~= $t unless $t.starts-with("\e") }
+            elsif $t.starts-with("\e") { }
             elsif $t eq "\r" { $!c = 0; $!wrap = False }
             elsif $t eq "\n" { self!lf; $!wrap = False }
             elsif $t eq "\r\n" { $!c = 0; self!lf; $!wrap = False }  # one grapheme
@@ -91,12 +93,18 @@ class Screen {
     }
 }
 
+# Keys sent as they are, without Enter.
+class Raw { has Str $.keys }
+sub raw(Str:D $keys) { Raw.new(:$keys) }
+
 # Typed into a real session on a terminal of $rows by $cols: each item is
-# typed, then Enter; then ^D.
+# typed, then Enter, or for raw() sent as it is; then ^D.
 sub session(Int $rows, Int $cols, *@typed, :$pause = 2.5) {
     my sub sh-quote(Str:D $s) { "'" ~ $s.subst("'", q['\''], :g) ~ "'" }
     my $keys = 'sleep 4; ' ~ @typed.map(-> $t {
-        "printf '%s\\r' {sh-quote $t}; sleep $pause; "
+        $t ~~ Raw
+          ?? "printf '%s' {sh-quote $t.keys}; sleep $pause; "
+          !! "printf '%s\\r' {sh-quote $t}; sleep $pause; "
     }).join ~ "printf '\\004'; sleep 1.5";
     my $rak = $root.add('rak');
     my $p = run 'sh', '-c',
@@ -189,4 +197,24 @@ subtest 'a full-screen program' => {
     like @lines[$at ^.. *].join("\n"), / ^ [ .* \n ]? 'after' \n '(full screen)' \n /,
       'then what it printed on the normal screen, and the note';
     is @lines.tail(2).join("\n"), "[0] > say 'next'\nnext", 'TEM goes on under it';
+}
+
+subtest 'the transcript browser' => {
+    my $s = session 15, 40, 'say "hi"', raw("\ek"), raw("\e"), 'say 2',
+      raw("\ek"), raw('k'), raw('i'), '';
+    ok $s.alt-seen, 'Alt-k opens it on the alternate screen';
+    ok $s.alt-text.contains('say "hi"'), 'which shows the transcript';
+    nok $s.cleared, 'the normal screen is never cleared';
+    my @lines = $s.text.lines;
+    my $at = @lines.first(/ '> say "hi"' $ /, :k);
+    is @lines[$at ..^ $at + 6].map(*.subst(/ ^ '[' \d+ '] ' /, '')).join("\n"),
+      qq:to/END/.chomp, 'Escape comes back to the input, i with a source in it';
+        > say "hi"
+        hi
+        > say 2
+        2
+        > say "hi"
+        hi
+        END
+    is @lines.grep(/ '> say 2' $ /).elems, 1, 'nothing drawn twice';
 }

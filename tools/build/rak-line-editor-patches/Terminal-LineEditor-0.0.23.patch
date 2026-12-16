@@ -1,7 +1,7 @@
-From b7ad099089ea7e604ce6803d9d53d3f89c13f48d Mon Sep 17 00:00:00 2001
+From d7bbf5661f295341865e084a2191d45cc3905ae2 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?St=C3=A9phane=20Payrard?= <cognominal@gmail.com>
 Date: Sat, 21 Nov 2026 20:32:54 +0100
-Subject: [PATCH 1/3] Time out terminal queries in read-input
+Subject: [PATCH 1/4] Time out terminal queries in read-input
 
 read-input awaited the cursor position and terminal size queries with
 no time limit, so a terminal that does not answer \e[6n (or answers
@@ -127,10 +127,10 @@ index 1acdc2a..6ac4ee3 100644
 2.56.1
 
 
-From 63781fa90cafb67ec228f10a34ccea7112ed8ea2 Mon Sep 17 00:00:00 2001
+From 538e85d682347caa389e46207475edb610822188 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?St=C3=A9phane=20Payrard?= <cognominal@gmail.com>
 Date: Sat, 21 Nov 2026 20:32:54 +0100
-Subject: [PATCH 2/3] Add an &on-finish callback to read-input and prompt
+Subject: [PATCH 2/4] Add an &on-finish callback to read-input and prompt
 
 Enter always ended input, with no way for the caller to validate or
 rewrite the buffer first. &on-finish, if given, is called with the
@@ -218,10 +218,10 @@ index 6ac4ee3..c261021 100644
 2.56.1
 
 
-From 12fce116899a8d0a357a4be0d105a6438c0153b2 Mon Sep 17 00:00:00 2001
+From 4bcd4a10c921b3ccd7dd27926037a0e99bffc97f Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?St=C3=A9phane=20Payrard?= <cognominal@gmail.com>
 Date: Thu, 26 Nov 2026 00:50:56 +0100
-Subject: [PATCH 3/3] Stop the input parser without blocking in read
+Subject: [PATCH 3/4] Stop the input parser without blocking in read
 
 The parser thread read the input one byte at a time and checked for
 done only after each byte. After leave-raw-mode, the thread therefore
@@ -357,6 +357,43 @@ index c261021..55ed68d 100644
 +                # A byte that was read is parsed even after the parser stopped,
 +                # so that the next prompt gets it as typed-ahead input.
 +                $!parse($c.ord) with $c;
+             }
+         }
+     }
+-- 
+2.56.1
+
+
+From 16ed572deb4c2cd3323eba152334b5449b59deb4 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?St=C3=A9phane=20Payrard?= <cognominal@gmail.com>
+Date: Wed, 16 Dec 2026 20:09:06 +0100
+Subject: [PATCH 4/4] Read a lone ESC as the Escape key
+
+An ESC was always the start of an escape sequence to the ANSI parser,
+so the Escape key did nothing until the next key, which it then turned
+into Alt-<key>. An ESC that no byte follows within 50 ms is now emitted
+alone, and the parser starts over.
+---
+ lib/Terminal/LineEditor/RawTerminalInput.rakumod | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/lib/Terminal/LineEditor/RawTerminalInput.rakumod b/lib/Terminal/LineEditor/RawTerminalInput.rakumod
+index 55ed68d..d5a243e 100644
+--- a/lib/Terminal/LineEditor/RawTerminalInput.rakumod
++++ b/lib/Terminal/LineEditor/RawTerminalInput.rakumod
+@@ -452,6 +452,15 @@ role Terminal::LineEditor::RawTerminalIO {
+                 # A byte that was read is parsed even after the parser stopped,
+                 # so that the next prompt gets it as typed-ahead input.
+                 $!parse($c.ord) with $c;
++
++                # An ESC that no byte follows within 50 ms is the Escape key,
++                # not the start of a sequence: the parser starts over, and the
++                # next key is not read as Alt-<key>.
++                if $c.defined && $c eq "\e" && !$*DISTRO.is-win
++                   && !stopped() && !input-ready($fd, 50) {
++                    $!parse = make-ansi-parser(emit-item => { $!raw-supplier.emit($_) });
++                    $!raw-supplier.emit(0x1B);
++                }
              }
          }
      }

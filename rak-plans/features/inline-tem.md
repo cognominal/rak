@@ -1,7 +1,8 @@
 # Inline TEM
 
-Status: WIP. Steps 1 to 4 of the [plan](#plan) are done (the model, the driver,
-running submissions, fzf and atuin inline): `IRAK_TEM=inline` draws inline. Replaces
+Status: WIP. Steps 1 to 5 of the [plan](#plan) are done (the model, the driver,
+running submissions, fzf and atuin inline, the transcript browser):
+`IRAK_TEM=inline` draws inline. Replaces
 the full-screen [TEM](tem.md) once done.
 
 [TEM](../../GLOSSARY.md#tem) as first built takes the alternate screen and redraws the
@@ -161,11 +162,20 @@ From top to bottom:
   opens it scrolled one page up. Not while a submission runs: its keys belong to it.
 - **In it.** The [keys of TEM](tem.md#keys) with the focus on the transcript: `k` and
   `j` select, `Tab` / `Enter` / `o` fold or expand, `p` / `Alt-o` the pager, `y` /
-  `Alt-y` copy through OSC 52, `PgUp` / `PgDn` and `^b` `^f` `^u` `^d` scroll, `/`
-  searches the transcript's text.
+  `Alt-y` copy through OSC 52, `PgUp` / `PgDn` and `^b` `^f` `^u` `^d` scroll.
+- **`/` searches** the sources, outputs and errors, case aside, folded text
+  included. The search typed shows on the status line; `Enter` selects the nearest
+  submission above that has it, `Esc` gives it up. `n` searches up again, `N` down.
+  The status line says `no match` until the next key. A search does not wrap.
+- **Keys for other programs leave it first.** fzf and atuin take their own
+  alternate screen from the browser, whatever its size; `^Z` closes the browser
+  before irak stops.
 - **Leaving it.** `Esc` or `q` goes back to the normal screen, which the terminal
   restores; irak redraws the live region. `i` or `Alt-Enter` goes back with the
-  selected submission pulled into the input.
+  selected submission pulled into the input. A lone `ESC` is the Escape key when no
+  byte follows it within 50 ms; before, Terminal::LineEditor waited for the next key
+  and read the pair as `Alt-<key>` (irak's patch to it, in
+  `tools/build/rak-line-editor-patches/`).
 - **What the browser changes stays there.** Expanding a fold in the browser does not
   change the scrollback: the committed text is what it was.
 
@@ -263,7 +273,8 @@ with `IRAK_TEM=inline`.
 4. **fzf, atuin and the palette inline,** with the 15-row rule. `!tem-hand-over`
    splits into the inline hand-over and the alternate-screen one.
 5. **The transcript browser,** from today's full-screen renderer: `Alt-k`, `PgUp`,
-   the mouse there only, `/` search, `Esc`, pull into the input.
+   the mouse there only, `/` search, `Esc`, pull into the input. Done: the browser
+   opens and closes as the focus goes to the transcript and back.
 6. **Settings and default.** `tem` and `commit` in the config file, `leave` dropped,
    inline TEM the default, `IRAK_TEM=0` the opt-out. Full-screen TEM's drawing code
    goes, but for what the browser uses. Update [TEM](tem.md),
@@ -289,7 +300,8 @@ with `IRAK_TEM=inline`.
   - `Tab` with several candidates in a 40-row pane opens fzf under the input, and in a
     10-row pane full screen; after each, the live region is whole and the rows above
     unchanged;
-  - `Alt-k` opens the browser and `Esc` comes back to an unchanged screen;
+  - `Alt-k` opens the browser and `Esc` comes back to an unchanged screen (also a
+    session test); `p` from it and the pager's `q` come back to it;
   - a resize while editing.
 - **Terminal matrix,** by hand before the default changes: tuios, kitty, alacritty,
   foot, ghostty, wezterm, and tmux inside one of them. For each: resize behavior,

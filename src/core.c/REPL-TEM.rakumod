@@ -364,6 +364,9 @@ class REPL::TEM {
     has Str  $.focus = 'input';  # input or transcript
     has Int  $!scroll = 0;       # rows scrolled up from the bottom
     has Bool $!reveal = False;   # bring the selection into view
+    has Str  $!query;            # `/` on the transcript: the search typed
+    has Str  $!found;            # the last search, for n and N
+    has Str  $!miss;             # a search that found nothing
     has      %!expanded;         # folding outputs that were expanded
     has      %!value-cache;      # value texts, by index and width
 
@@ -456,6 +459,10 @@ class REPL::TEM {
         }
     }
 
+    # The focus back on the input, as Escape does: inline, that closes
+    # the transcript browser.
+    method focus-input(--> Nil) { self!to-input }
+
     # The wheel: $d notches, up when negative.
     method wheel(Int:D $d --> Nil) { self!scroll-by(-3 * $d) }
 
@@ -505,8 +512,12 @@ class REPL::TEM {
             when 'pull'      { self!pull }
             when 'pager'     { self!page-selected }
             when 'copy'      { self!copy-selected }
-            when 'page-up'   { self!scroll-by(+($!rows - 1)) }
-            when 'page-down' { self!scroll-by(-($!rows - 1)) }
+            when 'page-up'   {
+                # inline, the transcript is only in the browser
+                self!select(-1) if $!inline && $!focus eq 'input';
+                self!scroll-by(+($!rows - 1));
+            }
+            when 'page-down' { self!scroll-by(-($!rows - 1)) unless $!inline && $!focus eq 'input' }
             when 'half-up'   { self!scroll-by(+($!rows div 2)) }
             when 'half-down' { self!scroll-by(-($!rows div 2)) }
             when 'input'     { self!to-input }
@@ -521,6 +532,8 @@ class REPL::TEM {
     # False at the end of input (Ctrl-D on an empty input).
     method key(Str:D $k) {
         @!cands = () unless $k eq 'Ctrl-I' && $!focus eq 'input';
+        return self!query-key($k) if $!query.defined && $!focus eq 'transcript';
+        $!miss = Str;
         my $action = ($!focus eq 'transcript' ?? self!action('transcript', $k) !! Nil)
           // self!action('input', $k);
         with $action { self!act($_); return Nil }
@@ -529,7 +542,10 @@ class REPL::TEM {
 
     method !transcript-key(Str:D $k) {
         given $k {
-            when 'Ctrl-C'                 { self!to-input }
+            when 'Ctrl-C' | 'q'           { self!to-input }
+            when '/'                      { $!query = '' }
+            when 'n'                      { self!find($_, -1) with $!found }
+            when 'N'                      { self!find($_, +1) with $!found }
             when 'Ctrl-Z'                 { $!suspend = True }
             default {
                 # typing goes back to the input
@@ -731,6 +747,8 @@ class REPL::TEM {
     }
 
     method !to-input(--> Nil) {
+        $!query    = Str;
+        $!miss     = Str;
         $!selected = Nil;
         $!focus    = 'input';
         $!scroll   = 0;
@@ -755,6 +773,46 @@ class REPL::TEM {
             }
         }
         self!to-input;
+    }
+
+    # `/` on the transcript: the search being typed. Enter looks for it
+    # from the selected submission up; Escape gives it up.
+    method !query-key(Str:D $k) {
+        given $k {
+            when 'Ctrl-M' | 'Ctrl-J' {
+                my $q = $!query;
+                $!query = Str;
+                if $q { $!found = $q; self!find($q, -1) }
+            }
+            when 'Escape' | 'Ctrl-[' | 'Ctrl-C' { $!query = Str }
+            when 'Backspace' | 'Ctrl-H' {
+                $!query ?? ($!query .= chop) !! ($!query = Str);
+            }
+            default { $!query ~= $k if self!printable($k) }
+        }
+        Nil
+    }
+
+    # Select the next submission, up ($d -1) or down, whose source or
+    # output has $q, case aside; the search starts after the selected one
+    # and does not wrap. $.miss when there is none.
+    method !find(Str:D $q, Int:D $d --> Nil) {
+        my @shown = self!shown;
+        my $at = $!selected.defined ?? @shown.first(*.index == $!selected, :k) !! @shown.elems;
+        my $fq = $q.fc;
+        my @range = $d < 0 ?? (^($at // @shown.elems)).reverse !! (($at // -1) + 1 ..^ @shown.elems);
+        for @range -> $i {
+            my $e = @shown[$i];
+            my $text = ($e.source ~ "\n" ~ self!body($e).join("\n"))
+              .subst(/ \e '[' <[0..9;:]>* <[A..Za..z]> /, '', :g);
+            if $text.fc.contains($fq) {
+                $!selected = $e.index;
+                $!focus    = 'transcript';
+                $!reveal   = True;
+                return;
+            }
+        }
+        $!miss = $q;
     }
 
     # The selected output, or with none selected the last one, in the pager.
@@ -1040,6 +1098,12 @@ class REPL::TEM {
     # the right. When it does not fit, the branch goes first, then the
     # modes, then the number; then the directory is cut from the left.
     method !status-row(%s = (try &!status()) // Map.new --> Str:D) {
+        # a search being typed, or one that found nothing
+        with $!query // $!miss {
+            my $row = ($!query.defined ?? "/$_" !! "no match: $_").substr(0, $!cols);
+            return $row unless $!color;
+            return $!query.defined ?? $row !! "\e[31m$row\e[0m";
+        }
         my $home = ~$*HOME;
         my $cwd  = ~(%s<cwd> // '');
         $cwd = '~' ~ $cwd.substr($home.chars)
@@ -1049,7 +1113,8 @@ class REPL::TEM {
         my $prompt  = !$!editing && $current ?? $current.prompt !! $!prompt;
         my $number  = $prompt ~~ /^ \s* ('[' \d+ ']') / ?? ~$0 !! '';
         my @modes;
-        @modes.push: 'mouse off'    unless $!mouse || $!inline;
+        # inline, the mouse is the browser's only
+        @modes.push: 'mouse off'    unless $!mouse || $!inline && $!focus eq 'input';
         @modes.push: 'feedback off' unless $!show-feedback;
         my ($state, $bad);
         if !$!editing && $current {
